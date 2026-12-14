@@ -10,3 +10,5 @@ The highlight grid keeps energy, protein, carbohydrate, and total fat stable,
 then adds no more than two catalog-aware nutrient signatures. Each smart card
 states whether it is a strong contribution, a distinctive source, or a
 watch-out and links to the corresponding catalog ranking.
+
+[Meals Route](../README.md) · [View page.tsx](page.tsx)

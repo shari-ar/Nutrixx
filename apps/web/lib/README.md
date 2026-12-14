@@ -159,3 +159,5 @@ measurement. `next-meal-acceptance-client.dev.ts` is the development-only
 browser boundary for that measurement and is absent from production builds.
 `next-meal-full-catalog.acceptance.ts` writes a private result to
 `.temp/stage-4-acceptance/` when `npm run acceptance:stage4` runs.
+
+[Nutrixx Web](../README.md)

@@ -15,3 +15,5 @@ separate cache and can be installed from the dashboard.
 The page also links to the nutrition-day time-zone control on the Nutrition
 route. Travel-zone changes require an explicit review and confirmation before
 the next nutrition-day boundary.
+
+[Web application routes](../README.md) · [View page.tsx](page.tsx)

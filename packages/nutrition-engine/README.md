@@ -21,3 +21,5 @@ The source map and public API are in [`src/README.md`](src/README.md). The
 source-attributed provisional US/Canada adult DRI release lives in this package;
 additional releases may be supplied by a caller. Clinical review of the
 completed product precedes public launch.
+
+[Shared packages](../README.md)

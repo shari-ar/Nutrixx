@@ -22,3 +22,5 @@ allows the same code to run against `fake-indexeddb` in conformance, rollback,
 interruption, reload, offline, quota, clear-data, export-compatibility, and
 schema-runner tests. The pre-release schema runner installs only baseline
 version `1`; every unsupported transition fails closed.
+
+[Shared packages](../README.md) · [IndexedDB adapter source](src/README.md)

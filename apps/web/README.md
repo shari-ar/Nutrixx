@@ -5,15 +5,15 @@ routing, presentation, accessibility, and interaction with the public API.
 
 ## Directory map
 
-| Path          | Responsibility                                              |
-| ------------- | ----------------------------------------------------------- |
-| `app/`        | App Router routes, layouts, providers, and route boundaries |
-| `components/` | Reusable application UI components                          |
-| `config/`     | Web-only static metadata and navigation configuration       |
-| `lib/`        | Browser runtime services and adapter coordination           |
-| `public/`     | Static assets served without transformation                 |
-| `styles/`     | Global CSS entry points and design-system integration       |
-| `types/`      | Web-only TypeScript types                                   |
+| Path                                  | Responsibility                                              |
+| ------------------------------------- | ----------------------------------------------------------- |
+| [`app/`](app/README.md)               | App Router routes, layouts, providers, and route boundaries |
+| [`components/`](components/README.md) | Reusable application UI components                          |
+| [`config/`](config/README.md)         | Web-only static metadata and navigation configuration       |
+| [`lib/`](lib/README.md)               | Browser runtime services and adapter coordination           |
+| [`public/`](public/README.md)         | Static assets served without transformation                 |
+| [`styles/`](styles/README.md)         | Global CSS entry points and design-system integration       |
+| [`types/`](types/README.md)           | Web-only TypeScript types                                   |
 
 ## Local development
 
@@ -48,3 +48,5 @@ npm run check --workspace=@nutrixx/web
 - Keep domain calculations outside React components.
 - Keep local-authority data inside browser adapters unless the user explicitly
   exports it or approves a named external-processing action.
+
+[Applications](../README.md) · [Web-specific VS Code exceptions](.vscode/README.md) · [Browser workers](workers/README.md)

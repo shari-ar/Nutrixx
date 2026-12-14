@@ -21,3 +21,5 @@ operator command for producing the first compressed USDA-backed release.
 
 All production behavior remains deterministic and independent of frameworks,
 network access, and physical storage technology.
+
+[Food Knowledge](../README.md) · [View index.ts](index.ts)

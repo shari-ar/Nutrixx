@@ -6,3 +6,5 @@
 | `write-policy.ts`   | Deterministic insert/update/conflict classification |
 | `contract-suite.ts` | Shared adapter conformance tests                    |
 | `index.ts`          | Explicit runtime exports                            |
+
+[Persistence contract](../README.md) · [View index.ts](index.ts)

@@ -20,3 +20,5 @@ publication command changes it after replay and artifact validation.
 Local Agent work never changes this tracked pointer. Development writes an
 ignored `public/catalog/local-draft.json` runtime descriptor instead; the Web
 dashboard validates it before offering the exact draft artifact for preview.
+
+[Nutrixx Web](../README.md)

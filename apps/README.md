@@ -4,10 +4,10 @@ Deployable process boundaries of the Nutrixx monorepo.
 
 ## Workspaces
 
-| Path   | Runtime           | Responsibility                                |
-| ------ | ----------------- | --------------------------------------------- |
-| `api/` | Node.js / NestJS  | Public HTTP API and application orchestration |
-| `web/` | Node.js / Next.js | Browser application and user experience       |
+| Path                    | Runtime           | Responsibility                                |
+| ----------------------- | ----------------- | --------------------------------------------- |
+| [`api/`](api/README.md) | Node.js / NestJS  | Public HTTP API and application orchestration |
+| [`web/`](web/README.md) | Node.js / Next.js | Browser application and user experience       |
 
 ## Dependency direction
 
@@ -17,3 +17,5 @@ deployable applications must use an explicit contract such as OpenAPI.
 
 Each application owns its framework configuration and tests while inheriting
 shared policies from `@nutrixx/config`.
+
+[Nutrixx](../README.md)

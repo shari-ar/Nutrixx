@@ -6,3 +6,5 @@ user context. The estimate uses the existing NASEM 2023 calculation engine and
 the current starting profile. The interface distinguishes an estimate from a
 measured requirement and from a weight-change prescription. Future activity,
 sleep, and recovery records can extend this route as separate signals.
+
+[Web application routes](../README.md) · [View page.tsx](page.tsx)

@@ -16,3 +16,5 @@ the expected compressed artifact digest. The guarded publication command
 copies reviewed release assets here before switching that descriptor.
 Generated artifacts and receipts remain outside Git and are delivered through
 immutable URLs for fresh development containers.
+
+[Public Web assets](../README.md)

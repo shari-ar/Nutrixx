@@ -49,3 +49,5 @@ not only the generic envelope, before accepting a domain record.
 This package must not import IndexedDB, OPFS, PostgreSQL, ORM, HTTP, NestJS, or
 Next.js types. It may depend only on platform-neutral validation and language
 primitives.
+
+[Shared packages](../README.md) · [Canonical schema source](src/README.md)

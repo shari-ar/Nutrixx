@@ -11,3 +11,5 @@ governs the target behavior.
 The page also offers optional dated weight and user-transcribed lab feedback.
 These local observations support descriptive trend review and stay separate
 from meal ranking and recorded-nutrient calculations.
+
+[Web application routes](../README.md) · [View page.tsx](page.tsx)

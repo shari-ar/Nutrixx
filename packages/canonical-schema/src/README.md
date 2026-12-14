@@ -13,3 +13,5 @@
 Keep all source independent of storage and application frameworks. Add a
 record-specific schema through the exported factory and preserve a golden
 fixture before an adapter is allowed to persist that record type.
+
+[@nutrixx/canonical-schema](../README.md) · [View index.ts](index.ts)

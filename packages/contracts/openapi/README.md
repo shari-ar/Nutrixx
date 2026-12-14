@@ -19,3 +19,5 @@ clients, server types, and documentation are downstream artifacts.
 npm run contract:lint
 npm run contract:build
 ```
+
+[Nutrixx API contracts](../README.md) · [View nutrixx.openapi.yaml](nutrixx.openapi.yaml)

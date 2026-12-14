@@ -46,3 +46,5 @@ integrity digests before publishing an artifact:
 npm run catalog:verify --workspace=@nutrixx/food-knowledge -- \
   <catalog.json.gz> <receipt.json>
 ```
+
+[Shared packages](../README.md)

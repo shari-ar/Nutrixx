@@ -23,3 +23,5 @@ Outcome observations remain descriptive feedback; recorded food intake and
 next-meal ranking use their own evidence and policy boundaries.
 
 See [`src/README.md`](src/README.md) for the source map.
+
+[Shared packages](../README.md)

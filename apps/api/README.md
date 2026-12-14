@@ -6,13 +6,13 @@ OpenAPI contract.
 
 ## Directory map
 
-| Path                | Responsibility                                            |
-| ------------------- | --------------------------------------------------------- |
-| `src/`              | Application bootstrap, modules, controllers, and services |
-| `test/`             | Black-box end-to-end tests                                |
-| `rspack.config.mjs` | Minified production bundle with private source maps       |
-| `nest-cli.json`     | Nest build and source-root configuration                  |
-| `vitest.config*.ts` | Unit and end-to-end test projects                         |
+| Path                      | Responsibility                                            |
+| ------------------------- | --------------------------------------------------------- |
+| [`src/`](src/README.md)   | Application bootstrap, modules, controllers, and services |
+| [`test/`](test/README.md) | Black-box end-to-end tests                                |
+| `rspack.config.mjs`       | Minified production bundle with private source maps       |
+| `nest-cli.json`           | Nest build and source-root configuration                  |
+| `vitest.config*.ts`       | Unit and end-to-end test projects                         |
 
 ## Local development
 
@@ -45,3 +45,5 @@ npm run check --workspace=@nutrixx/api
 - Validate runtime configuration through `@nutrixx/config`.
 - Change `packages/contracts/openapi/` before changing public HTTP behavior.
 - Do not import code from `apps/web` or access frontend implementation details.
+
+[Applications](../README.md)

@@ -6,3 +6,5 @@ that reach the 20% high-source threshold. Components without one receive a
 plain recorded-amount ranking without an adequacy claim. A limiting nutrient is
 presented as a watch-out rather than a recommendation. The route states its
 comparison basis and catalog coverage explicitly.
+
+[Nutrient routes](../README.md) · [View page.tsx](page.tsx)

@@ -28,3 +28,5 @@ PNG pixels remain the approved artwork.
 - Keep the wordmark on a light surface so its dark lettering remains legible.
 - Decorative duplicates must use empty alternative text; meaningful logos use
   `Nutrixx`.
+
+[Public Web assets](../README.md)

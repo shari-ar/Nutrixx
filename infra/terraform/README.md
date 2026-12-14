@@ -13,3 +13,5 @@ hosting platform and environments are selected.
   before apply.
 
 Do not add speculative resources before deployment architecture is decided.
+
+[Infrastructure](../README.md)

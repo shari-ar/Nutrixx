@@ -32,3 +32,5 @@ directory README policy.
 
 Do not place secrets, network authentication, or destructive commands in a Git
 hook. Keep hook behavior deterministic and aligned with CI.
+
+[Nutrixx](../README.md)

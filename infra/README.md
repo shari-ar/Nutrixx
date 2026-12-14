@@ -5,11 +5,11 @@ hosted environments.
 
 ## Sections
 
-| Path         | Responsibility                                        |
-| ------------ | ----------------------------------------------------- |
-| `docker/`    | Multi-stage application image definition              |
-| `compose/`   | Local and production-like multi-service orchestration |
-| `terraform/` | Future reviewed infrastructure as code                |
+| Path                                | Responsibility                                        |
+| ----------------------------------- | ----------------------------------------------------- |
+| [`docker/`](docker/README.md)       | Multi-stage application image definition              |
+| [`compose/`](compose/README.md)     | Local and production-like multi-service orchestration |
+| [`terraform/`](terraform/README.md) | Future reviewed infrastructure as code                |
 
 ## Rules
 
@@ -18,3 +18,5 @@ hosted environments.
 - Never commit credentials, state files, or provider cache directories.
 - Every change must have validation, health, rollback, and ownership implications
   considered before deployment automation is added.
+
+[Nutrixx](../README.md)

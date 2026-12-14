@@ -10,3 +10,5 @@ not belong here.
 
 External catalog sources always outrank Nutrixx-curated values. Git history is
 the audit trail for changes to canonical source inputs.
+
+[Nutrixx](../README.md) · [Nutrixx-Curated Fallback Data](nutrixx-curated/README.md)

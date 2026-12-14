@@ -11,3 +11,5 @@ Nutrixx value automatically without deleting its provenance.
 
 Agents submit batches through the internal curation API. Direct edits must pass
 the same schema and catalog build checks before they are committed.
+
+[Reference Data](../README.md)

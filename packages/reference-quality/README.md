@@ -33,3 +33,5 @@ content-addressed inactive candidate artifacts.
 See [`src/README.md`](src/README.md) for the source map and
 [reference completion](../../docs/data/reference-completion.md) for the
 workflow and score interpretation.
+
+[Shared packages](../README.md)

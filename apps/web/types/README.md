@@ -9,3 +9,5 @@ specific route or component.
 - Keep shared domain types in an appropriate package, not duplicated here.
 - Prefer narrow types and discriminated unions over broad optional objects.
 - Do not use this directory as a catch-all for framework declarations.
+
+[Nutrixx Web](../README.md) · [View index.ts](index.ts)

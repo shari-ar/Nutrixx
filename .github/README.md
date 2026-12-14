@@ -4,11 +4,11 @@ GitHub-specific governance and automation for Nutrixx.
 
 ## Contents
 
-| Path             | Responsibility                                |
-| ---------------- | --------------------------------------------- |
-| `workflows/`     | Required CI workflows                         |
-| `dependabot.yml` | Low-noise npm, Action, and Docker maintenance |
-| `CODEOWNERS`     | Default reviewers for sensitive paths         |
+| Path                                | Responsibility                                |
+| ----------------------------------- | --------------------------------------------- |
+| [`workflows/`](workflows/README.md) | Required CI workflows                         |
+| `dependabot.yml`                    | Low-noise npm, Action, and Docker maintenance |
+| `CODEOWNERS`                        | Default reviewers for sensitive paths         |
 
 ## Rules
 
@@ -21,3 +21,5 @@ GitHub-specific governance and automation for Nutrixx.
   most one open version-update pull request per ecosystem.
 - Group npm security updates separately so urgent maintenance is independent of
   the quarterly version-update cadence.
+
+[Nutrixx](../README.md)

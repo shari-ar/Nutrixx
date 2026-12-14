@@ -11,17 +11,21 @@ The published documentation site is available at
 
 [![Open in GitHub Codespaces](https://github.com/codespaces/badge.svg)](https://codespaces.new/shari-ar/Nutrixx?quickstart=1)
 
+## Explore the local app
+
+Start with the [route map](apps/web/app/README.md). Save a profile at `/start`, install the catalog from `/dashboard`, and search for a food at `/foods`. Record a meal at `/meals` to see its nutrients at `/nutrition`. A recommendation at `/planning` only counts toward intake after you log what you ate.
+
 ## Repository map
 
-| Path             | Responsibility                                                |
-| ---------------- | ------------------------------------------------------------- |
-| `apps/`          | Deployable API and Web applications                           |
-| `packages/`      | Reusable contracts, configuration, and domain engines         |
-| `infra/`         | Docker, Compose, and infrastructure-as-code definitions       |
-| `docs/`          | Architecture, API, nutrition-model, and operational knowledge |
-| `scripts/`       | Repository automation and policy checks                       |
-| `.github/`       | CI, dependency automation, and repository governance          |
-| `.devcontainer/` | Reproducible VS Code development environment                  |
+| Path                                        | Responsibility                                                |
+| ------------------------------------------- | ------------------------------------------------------------- |
+| [`apps/`](apps/README.md)                   | Deployable API and Web applications                           |
+| [`packages/`](packages/README.md)           | Reusable contracts, configuration, and domain engines         |
+| [`infra/`](infra/README.md)                 | Docker, Compose, and infrastructure-as-code definitions       |
+| `docs/`                                     | Architecture, API, nutrition-model, and operational knowledge |
+| [`scripts/`](scripts/README.md)             | Repository automation and policy checks                       |
+| [`.github/`](.github/README.md)             | CI, dependency automation, and repository governance          |
+| [`.devcontainer/`](.devcontainer/README.md) | Reproducible VS Code development environment                  |
 
 ## Environment setup
 
@@ -115,3 +119,5 @@ npm run docs:preview
 Navigation is generated from Markdown files under `docs/`, so new documents are
 discovered automatically. Changes to documentation are built on pull requests
 and deployed to GitHub Pages after they reach `main`.
+
+[Git hooks](.husky/README.md) · [VS Code workspace configuration](.vscode/README.md) · [Reference Data](reference-data/README.md) · [Reference workbench](reference-workbench/README.md)

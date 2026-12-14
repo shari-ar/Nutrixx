@@ -21,3 +21,5 @@ images.
 - Preserve layer caching by copying manifests before source.
 - Do not bake secrets or `.env` files into any layer.
 - Keep runtime images non-root and free of development dependencies.
+
+[Infrastructure](../README.md)

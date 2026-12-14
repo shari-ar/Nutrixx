@@ -35,3 +35,5 @@ meal. Its result is independently validated before user presentation and
 explicit consumption logging.
 See the [Free next-meal contract](../../../docs/engines/next-meal-contract.md)
 for the canonical engine boundary guiding subsequent source changes.
+
+[Optimizer engine](../README.md) · [View index.ts](index.ts)

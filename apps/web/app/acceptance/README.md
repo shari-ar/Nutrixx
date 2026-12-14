@@ -8,3 +8,5 @@ profile, creates a real local recommendation, and reloads it from IndexedDB.
 The `.dev` page extension is enabled only by the development Next.js build.
 Production builds contain neither route nor implementation. Named
 browser/device reports remain private until release sign-off.
+
+[Web application routes](../README.md) · [Development catalog fixture](catalog/README.md) · [View page.dev.tsx](page.dev.tsx)

@@ -22,3 +22,5 @@ calculates downstream state. Manual capture has no entitlement or product-quota
 dependency.
 
 See [`src/README.md`](src/README.md) for the source map.
+
+[Shared packages](../README.md)

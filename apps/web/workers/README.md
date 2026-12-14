@@ -33,3 +33,5 @@ start, time their real work independently, and adapt subsequent chunk sizes to
 the current device. A later run starts at half its locally retained phase hint
 and benchmarks again. The worker yields between chunks and reports actual
 processed and total entry counts without changing ranking quality.
+
+[Nutrixx Web](../README.md)

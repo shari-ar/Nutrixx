@@ -19,3 +19,5 @@ consistency before replacing authority data.
 Reference releases are immutable, hash-verified, and disposable. The cache
 contract keeps them outside user authority storage and supports activation,
 inspection, least-recently-used pruning, and independent clearing.
+
+[Shared packages](../README.md) · [Persistence source](src/README.md)

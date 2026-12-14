@@ -16,3 +16,5 @@ workspaces.
 - Keep the editor aligned with repository CLI tools, never as a replacement.
 - Do not add secrets, local paths, or settings that modify generated files.
 - Prefer root settings over per-application duplication.
+
+[Nutrixx](../README.md)

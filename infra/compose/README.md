@@ -65,3 +65,5 @@ browser. The publisher verifies the artifact and receipt, uploads both to a
 draft GitHub Release, and opens a pull request containing only the active
 catalog pointer. GitHub Actions publishes and merges them only after the catalog
 and required repository checks succeed.
+
+[Infrastructure](../README.md)

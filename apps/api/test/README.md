@@ -14,3 +14,5 @@ HTTP boundary.
 ```bash
 npm run test:e2e --workspace=@nutrixx/api
 ```
+
+[Nutrixx API](../README.md)

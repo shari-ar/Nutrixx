@@ -24,3 +24,5 @@ package uses bundled scientific policy data. The browser Nutrition workspace
 presents recorded-intake results and source-scoped explanations. Stage 3
 acceptance evidence and the pending human comprehension protocol are tracked
 in `docs/quality/stage-3-local-nutrition-acceptance.md`.
+
+[Nutrition engine](../README.md) · [View index.ts](index.ts)

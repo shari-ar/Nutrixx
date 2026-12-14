@@ -41,3 +41,5 @@ normative behavior.
 - Project an independently approved ranking to exact `candidateKey`, `rank`, and
   `score` rows before persistence or UI transfer; detailed computation remains
   transient review evidence rather than duplicated result state.
+
+[Shared packages](../README.md)

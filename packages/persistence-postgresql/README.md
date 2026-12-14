@@ -6,3 +6,5 @@ authority or hosted product behavior.
 
 Run the integration contract with `TEST_DATABASE_URL` set to an isolated test
 database and `npm run test:contract --workspace=@nutrixx/persistence-postgresql`.
+
+[Shared packages](../README.md) · [PostgreSQL adapter source](src/README.md)

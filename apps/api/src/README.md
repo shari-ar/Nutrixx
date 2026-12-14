@@ -28,3 +28,5 @@ Production source code for the NestJS service.
 - Keep unit tests deterministic and colocated with source.
 - Import operator controllers and services only through `app.dev.module.ts`.
 - Keep production-bundle exclusions enforced by the repository boundary gate.
+
+[Nutrixx API](../README.md) · [View main.ts](main.ts)

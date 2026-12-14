@@ -6,11 +6,11 @@ the source document.
 
 ## Contents
 
-| Path           | Responsibility                                    |
-| -------------- | ------------------------------------------------- |
-| `openapi/`     | Authored, reviewable API source contracts         |
-| `dist/`        | Generated bundled contracts; never edit or commit |
-| `package.json` | Contract lint and bundle commands                 |
+| Path                            | Responsibility                                    |
+| ------------------------------- | ------------------------------------------------- |
+| [`openapi/`](openapi/README.md) | Authored, reviewable API source contracts         |
+| `dist/`                         | Generated bundled contracts; never edit or commit |
+| `package.json`                  | Contract lint and bundle commands                 |
 
 ## Change workflow
 
@@ -27,3 +27,5 @@ are build artifacts and are not committed.
 - Contracts describe public behavior, not NestJS implementation details.
 - Examples must be valid, realistic, and free of private or health data.
 - Reusable schemas belong under `components.schemas` rather than inline copies.
+
+[Shared packages](../README.md)

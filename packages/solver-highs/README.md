@@ -16,3 +16,5 @@ validated shadow Decision Chain plus canonical execution evidence.
 - Treat every WebAssembly allocation as an explicit lifecycle responsibility.
 
 The source map is documented in [`src/README.md`](src/README.md).
+
+[Shared packages](../README.md)

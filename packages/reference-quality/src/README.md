@@ -15,3 +15,5 @@
 | `index.ts`                  | Explicit public API                                                |
 
 Pure functions in this package make no network or storage requests.
+
+[Reference quality](../README.md) · [View index.ts](index.ts)

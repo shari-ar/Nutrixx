@@ -23,3 +23,5 @@ release, avoiding a two-catalog storage peak without touching user data.
 | `storage-status.test.ts` | Headroom and threshold fixtures |
 | `indexeddb-repository.test.ts` | Shared repository contract-suite binding |
 | `index.ts` | Explicit public exports |
+
+[IndexedDB persistence adapter](../README.md) · [View index.ts](index.ts)

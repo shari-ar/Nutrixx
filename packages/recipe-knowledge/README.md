@@ -21,3 +21,5 @@ references and calculated snapshots; Consumption records bind to the exact
 published recipe version used at logging time.
 
 See [`src/README.md`](src/README.md) for the source map.
+
+[Shared packages](../README.md)

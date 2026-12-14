@@ -11,3 +11,5 @@
 | `index.ts`                 | Public package surface                                                                      |
 | `recipe-knowledge.test.ts` | Versioning, calculation, and missing-data golden cases                                      |
 | `recipe-ledger.test.ts`    | Persistent publication and immutable-history fixtures                                       |
+
+[Recipe Knowledge](../README.md) · [View index.ts](index.ts)
