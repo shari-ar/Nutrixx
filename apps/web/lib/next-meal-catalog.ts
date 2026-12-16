@@ -37,7 +37,7 @@ function canonicalProduct(left: string, right: string): string {
     .replace(/\.$/, '');
 }
 
-function mapCatalogFoods(
+export function mapCatalogFoods(
   releaseId: string,
   payload: FoodCatalogPayloadV1,
 ): readonly NextMealCandidateSource[] {

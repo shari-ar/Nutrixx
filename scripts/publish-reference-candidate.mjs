@@ -13,6 +13,7 @@ import {
 import { FOOD_COMPONENTS_V1 } from '@nutrixx/nutrition-engine';
 
 import { buildReferenceCandidateV1 } from './build-reference-candidate.mjs';
+import { buildCatalogV2 } from './build-catalog-v2.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const activeCatalog = JSON.parse(
@@ -311,11 +312,12 @@ export async function publishReferenceCandidateV1({
   };
   const output = path.resolve(outputPath);
   await mkdir(output, { recursive: true });
+  await writeImmutable(path.join(output, artifactName), artifact);
+  descriptor.transferSha256 = await buildCatalogV2(descriptor, output);
   const receiptBytes = Buffer.from(`${JSON.stringify(receipt, null, 2)}\n`);
   const descriptorBytes = Buffer.from(
     `${JSON.stringify(descriptor, null, 2)}\n`,
   );
-  await writeImmutable(path.join(output, artifactName), artifact);
   await writeImmutable(path.join(output, receiptName), receiptBytes);
   await writeImmutable(
     path.join(output, 'active-food-catalog.json'),
@@ -328,6 +330,7 @@ export async function publishReferenceCandidateV1({
       throw new TypeError(
         'Activation destinations must remain in the Web release locations.',
       );
+    await buildCatalogV2(descriptor, output, destination);
     await activateReferenceCatalogFilesV1({
       descriptor,
       artifact,

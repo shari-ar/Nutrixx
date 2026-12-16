@@ -17,6 +17,14 @@ routing, presentation, accessibility, and interaction with the public API.
 
 ## Local development
 
+For interrupted installs, see [catalog delivery](public/catalog/README.md)
+and the distinction between [local cache files](cache/README.md) and browser storage.
+
+For security updates, run `npx next upgrade --agent=security` from `apps/web`.
+The [Next.js configuration](next.config.mjs) selects security upgrades. Keep
+`next`, `@next/env`, and `eslint-config-next` pinned together in the
+[web manifest](package.json) and refresh the lockfile from the repository root.
+
 From the repository root:
 
 ```bash

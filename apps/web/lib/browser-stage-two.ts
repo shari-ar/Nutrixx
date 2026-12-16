@@ -7,13 +7,17 @@ import {
 import {
   CachedFoodKnowledgeRepositoryV1,
   CustomFoodLedgerV1,
+  FoodCatalogIndexV1,
+  compareFoodSourcePriorityV1,
   createFoodCatalogReleaseV1,
   type CustomFoodVersionV1,
   type FoodCatalogPayloadV1,
+  type FoodSearchResultV1,
 } from '@nutrixx/food-knowledge';
 import {
   IndexedDbCanonicalRecordRepository,
   IndexedDbReferenceDatasetCache,
+  deleteIndexedDbDatabase,
   sha256Canonical,
 } from '@nutrixx/persistence-indexeddb';
 import {
@@ -32,9 +36,11 @@ import {
   type NutritionLockRunner,
 } from './browser-nutrition-state';
 import { BrowserOnboardingStore } from './browser-onboarding';
+import { activeCatalogV2, withCatalogV2 } from './catalog-v2-cache';
 import { exampleUsdPricePer100g } from './food-price-examples';
 import {
   IncrementalNextMealCatalog,
+  mapCatalogFoods,
   type NextMealCatalogSnapshot,
 } from './next-meal-catalog';
 import {
@@ -356,6 +362,8 @@ export class BrowserStageTwoStore {
   }
 
   public async activeCatalogRelease(): Promise<string | null> {
+    const installed = await activeCatalogV2(this.dependencies.indexedDB);
+    if (installed) return installed.releaseId;
     const cache = await IndexedDbReferenceDatasetCache.create({
       databaseName: REFERENCE_CACHE_DATABASE_NAME,
       indexedDB: this.dependencies.indexedDB,
@@ -368,6 +376,16 @@ export class BrowserStageTwoStore {
     } finally {
       await cache.close();
     }
+  }
+
+  public async clearCatalogBeforeDownload(): Promise<void> {
+    const factory = this.dependencies.indexedDB;
+    BrowserStageTwoStore.planningCatalogs.delete(factory);
+    await Promise.all([
+      deleteIndexedDbDatabase(factory, REFERENCE_CACHE_DATABASE_NAME),
+      clearMappedCatalog(factory),
+      clearPlanningViews(factory),
+    ]);
   }
 
   public async enumerateNextMealCatalog(): Promise<NextMealCatalogSnapshot> {
@@ -385,7 +403,24 @@ export class BrowserStageTwoStore {
       const active = (await cache.listReleases()).find(
         (release) => release.active,
       );
-      const releaseId = active?.releaseId ?? null;
+      const factory = this.dependencies.indexedDB;
+      const installed = await activeCatalogV2(factory);
+      const releaseId = installed?.releaseId ?? active?.releaseId ?? null;
+      if (installed && !planningCatalog.hasRelease(installed.releaseId)) {
+        await withCatalogV2(factory, async (staged) => {
+          const state = await staged.state();
+          if (
+            !state?.active ||
+            state.manifest.releaseId !== installed.releaseId
+          )
+            throw new Error('The active catalog changed during planning.');
+          const entries = [];
+          for await (const payload of staged.parts(state))
+            for (const entry of mapCatalogFoods(installed.releaseId, payload))
+              entries.push(entry);
+          planningCatalog.useMappedRelease(installed.releaseId, entries);
+        });
+      }
       if (releaseId !== null && !planningCatalog.hasRelease(releaseId)) {
         const mapped = await readMappedCatalog(
           this.dependencies.indexedDB,
@@ -460,16 +495,22 @@ export class BrowserStageTwoStore {
       indexedDB: this.dependencies.indexedDB,
     });
     try {
-      const release = (await cache.listReleases()).find((item) => item.active);
+      const installed = await activeCatalogV2(this.dependencies.indexedDB);
+      const release =
+        installed ?? (await cache.listReleases()).find((item) => item.active);
       if (release === undefined) return [...customChoices, ...recipeChoices];
-      const catalog = await new CachedFoodKnowledgeRepositoryV1(
-        cache,
-      ).loadActiveCatalog();
+      const legacy = installed
+        ? null
+        : await new CachedFoodKnowledgeRepositoryV1(cache).loadActiveCatalog();
+      const results = legacy
+        ? legacy
+            .search(query, { locale: 'en', limit: 30 })
+            .map((result) => ({ result, catalog: legacy }))
+        : await this.searchCatalogParts(query);
       const ndbCrosswalk = (await import('./usda-ndb-crosswalk.json')).default
         .fdcToNdb as Record<string, string>;
-      const catalogChoices = catalog
-        .search(query, { locale: 'en', limit: 30 })
-        .map(({ food, matchedDescription }) => {
+      const catalogChoices = results.map(
+        ({ result: { food, matchedDescription }, catalog }) => {
           const portion = catalog.listPortions(food.foodId, food.revision)[0];
           const composition = catalog.listComposition(
             food.foodId,
@@ -575,11 +616,93 @@ export class BrowserStageTwoStore {
               };
             }),
           };
-        });
+        },
+      );
       return [...customChoices, ...recipeChoices, ...catalogChoices];
     } finally {
       await cache.close();
     }
+  }
+
+  private async searchCatalogParts(query: string) {
+    return withCatalogV2(this.dependencies.indexedDB, async (cache) => {
+      const state = await cache.state();
+      type Match = {
+        result: FoodSearchResultV1;
+        index: number;
+        provider: string;
+      };
+      const matches: Match[] = [];
+      if (!state?.active) return [];
+      const order = Array.from(
+        new Set(
+          state.manifest.sourceDatasets
+            .map((source) => source.provider)
+            .filter((provider) => provider !== 'nutrixx-curated'),
+        ),
+      );
+      const score = ({ match, matchedDescription }: FoodSearchResultV1) =>
+        match === 'category'
+          ? 20
+          : (matchedDescription.locale === 'en' ? 0 : 10) +
+            (match === 'exact' ? 0 : match === 'prefix' ? 1 : 2) +
+            (matchedDescription.kind === 'primary' ? 0 : 1);
+      let index = 0;
+      for await (const payload of cache.parts(state)) {
+        const catalog = new FoodCatalogIndexV1(payload, order);
+        for (const result of catalog.search(query, { locale: 'en', limit: 30 }))
+          matches.push({
+            result,
+            index,
+            provider: catalog.getSource(result.food.sourceId)?.provider ?? '',
+          });
+        matches.sort(
+          (left, right) =>
+            score(left.result) - score(right.result) ||
+            compareFoodSourcePriorityV1(left.provider, right.provider, order) ||
+            left.result.matchedDescription.value.localeCompare(
+              right.result.matchedDescription.value,
+              'en',
+            ),
+        );
+        matches.splice(30);
+        index++;
+      }
+      const results = [];
+      for (const { result, index } of matches) {
+        const part = await cache.part(index);
+        if (!part) throw new Error('The active catalog changed during search.');
+        const { food } = result;
+        const portions = part.payload.portions.filter(
+          (row) =>
+            row.foodId === food.foodId && row.foodRevision === food.revision,
+        );
+        const composition = part.payload.composition.filter(
+          (row) =>
+            row.foodId === food.foodId && row.foodRevision === food.revision,
+        );
+        const sourceIds = new Set([
+          food.sourceId,
+          ...portions.map((row) => row.sourceId),
+          ...composition.map((row) => row.sourceId),
+          ...(food.sourceIdentityLinks ?? []).map((link) => link.sourceId),
+        ]);
+        const catalog = new FoodCatalogIndexV1(
+          {
+            ...part.payload,
+            foods: [food],
+            portions,
+            composition,
+            sources: part.payload.sources.filter((source) =>
+              sourceIds.has(source.sourceId),
+            ),
+          },
+          order,
+        );
+        results.push({ result, catalog });
+      }
+      return results;
+    });
   }
 
   private customFoodChoice(food: CustomFoodVersionV1): FoodChoice {

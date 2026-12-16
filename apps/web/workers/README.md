@@ -1,6 +1,8 @@
 # Browser workers
 
 This directory contains browser-only background computations.
+The [catalog installer](catalog-install.worker.ts) verifies and stores one
+static part at a time. See [catalog delivery](../public/catalog/README.md).
 `nutrient-prominence.worker.ts` builds or reuses the active-catalog nutrient
 prominence index and returns only two meal signature cards or one bounded food
 ranking. Its disposable client terminates the worker after success, failure,

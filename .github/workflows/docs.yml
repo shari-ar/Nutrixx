@@ -11,6 +11,7 @@ on:
       - 'package-lock.json'
       - 'package.json'
       - 'scripts/verify-active-catalog-assets.mjs'
+      - 'scripts/build-catalog-v2.mjs'
   push:
     branches:
       - main
@@ -22,6 +23,7 @@ on:
       - 'package-lock.json'
       - 'package.json'
       - 'scripts/verify-active-catalog-assets.mjs'
+      - 'scripts/build-catalog-v2.mjs'
 
 permissions:
   contents: read
@@ -67,6 +69,7 @@ jobs:
             --pattern "$release_id.receipt.json" \
             --dir .catalog-release
           node scripts/verify-active-catalog-assets.mjs .catalog-release
+          node --max-old-space-size=4096 scripts/build-catalog-v2.mjs .catalog-release
 
       - name: Stage catalog release for same-origin delivery
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && github.repository == 'shari-ar/Nutrixx'

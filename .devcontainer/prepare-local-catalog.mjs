@@ -11,6 +11,8 @@ import path from 'node:path';
 
 import { DEFAULT_CATALOG_DELIVERY_URL } from '@nutrixx/config/application';
 
+import { buildCatalogV2 } from '../scripts/build-catalog-v2.mjs';
+
 const active = JSON.parse(
   await readFile('apps/web/config/active-food-catalog.json', 'utf8'),
 );
@@ -66,6 +68,7 @@ async function prepare() {
         receipt.compressedByteLength === size &&
         receipt.artifactSha256 === digest
       ) {
+        await buildCatalogV2(active, outputDirectory);
         console.log(`Catalog ${releaseId} is already ready.`);
         return;
       }
@@ -101,6 +104,7 @@ async function prepare() {
     }
     if (!verifiedArtifact) await rename(temporaryArtifact, artifactPath);
     await rename(temporaryReceipt, receiptPath);
+    await buildCatalogV2(active, outputDirectory);
     console.log(
       `Catalog ${releaseId} is ready for local browser installation.`,
     );

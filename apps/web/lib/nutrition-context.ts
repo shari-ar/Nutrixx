@@ -17,6 +17,7 @@ import {
   type ResolvedIngredientCompositionV1,
 } from '@nutrixx/recipe-knowledge';
 
+import { withCatalogV2 } from './catalog-v2-cache';
 import { REFERENCE_CACHE_DATABASE_NAME } from './storage-constants';
 
 function referenceKey(reference: RecipeIngredientReferenceV1): string {
@@ -192,9 +193,6 @@ export async function loadNutritionContextV1(options: {
         catalogReferences.map((reference) => reference.catalogReleaseId),
       );
       for (const releaseId of Array.from(releases)) {
-        const release = await cache.getRelease(releaseId);
-        if (!release) continue;
-        const payload = release.payload as FoodCatalogPayloadV1;
         const selected = catalogReferences.filter(
           (reference) => reference.catalogReleaseId === releaseId,
         );
@@ -203,8 +201,34 @@ export async function loadNutritionContextV1(options: {
             (reference) => `${reference.foodId}:${reference.foodRevision}`,
           ),
         );
+        const composition = await withCatalogV2(
+          options.indexedDB,
+          async (parts) => {
+            const state = await parts.state();
+            if (!state?.active || state.manifest.releaseId !== releaseId)
+              return null;
+            const rows: FoodCompositionObservationV1[] = [];
+            for (const key of Array.from(foodKeys)) {
+              const part = await parts.foodPart(key);
+              if (part)
+                rows.push(
+                  ...part.payload.composition.filter(
+                    (observation) =>
+                      `${observation.foodId}:${observation.foodRevision}` ===
+                      key,
+                  ),
+                );
+            }
+            return rows;
+          },
+        );
+        const legacy =
+          composition === null ? await cache.getRelease(releaseId) : null;
+        if (composition === null && !legacy) continue;
+        const catalogComposition =
+          composition ?? (legacy!.payload as FoodCatalogPayloadV1).composition;
         const observations = new Map<string, FoodCompositionObservationV1[]>();
-        for (const observation of payload.composition) {
+        for (const observation of catalogComposition) {
           const foodKey = `${observation.foodId}:${observation.foodRevision}`;
           if (!foodKeys.has(foodKey)) continue;
           const componentId = canonicalComponentId(

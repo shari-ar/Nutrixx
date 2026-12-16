@@ -22,12 +22,15 @@ import {
   StartingProfileV1Schema,
 } from '@nutrixx/user-context';
 
+import { CATALOG_TRANSFER_DB } from '@/config/catalog-transfer';
+
 import {
   validateBrowserEditableDataset,
   validateBrowserEditableRecord,
 } from './browser-editable-validator';
 import { encryptLocalFile, openLocalFile } from './browser-local-file-crypto';
 import { BrowserOnboardingStore } from './browser-onboarding';
+import { activeCatalogV2 } from './catalog-v2-cache';
 import {
   LAST_EXPORT_STORAGE_KEY,
   LOCAL_USER_DATABASE_NAME,
@@ -366,6 +369,8 @@ async function readStorageEstimate(): Promise<StorageEstimate | null> {
 async function readActiveReferenceRelease(): Promise<string | null> {
   let cache: IndexedDbReferenceDatasetCache | undefined;
   try {
+    const installed = await activeCatalogV2(indexedDB).catch(() => null);
+    if (installed) return installed.releaseId;
     cache = await IndexedDbReferenceDatasetCache.create({
       databaseName: REFERENCE_CACHE_DATABASE_NAME,
       indexedDB,
@@ -440,6 +445,7 @@ export async function clearAllLocalData(): Promise<void> {
   );
   await deleteIndexedDbDatabase(indexedDB, PLANNING_VIEW_DATABASE_NAME);
   await deleteIndexedDbDatabase(indexedDB, REFERENCE_CACHE_DATABASE_NAME);
+  await deleteIndexedDbDatabase(indexedDB, CATALOG_TRANSFER_DB);
   await deleteIndexedDbDatabase(indexedDB, LOCAL_USER_DATABASE_NAME);
   try {
     localStorage.removeItem(LAST_EXPORT_STORAGE_KEY);

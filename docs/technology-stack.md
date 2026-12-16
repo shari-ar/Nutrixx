@@ -23,7 +23,7 @@ truth; the lockfile remains the reproducible-installation source of truth.
 | ------------ | --------------------------- | ----------------------------------------------- | ------------------------------------------------ |
 | TypeScript   | API/Schema 6.0.3; Web 5.6.3 | Application language and static type checking   | API, Web, and Canonical Schema package manifests |
 | NestJS       | 12.3.2                      | API application framework                       | `apps/api/package.json`                          |
-| Next.js      | 16.4.3                      | Web application framework                       | `apps/web/package.json`                          |
+| Next.js      | 16.5.1                      | Web application framework                       | `apps/web/package.json`                          |
 | React        | 19.2.6                      | Web component runtime                           | `apps/web/package.json`                          |
 | HeroUI       | 3.2.5                       | Web design system and component styling         | `apps/web/package.json`                          |
 | Tailwind CSS | 4.1.11                      | Utility-first styling and CSS build integration | `apps/web/package.json`                          |

@@ -5,6 +5,7 @@
   "artifactName": "food-catalog-nutrixx-4a993cda58f40d549d37dc39.v1.json.gz",
   "artifactSha256": "acca77e6e86eb5f4785cb8f33498a7f3ceb7d584be1daab83b2d3bd546ceeadd",
   "compressedByteLength": 42809565,
+  "transferSha256": "c19bb7b8a596233f775c043a087b18c050588b7bf5c35fbff5dfb3061cf0f982",
   "artifactUrl": "https://github.com/shari-ar/Nutrixx/releases/download/food-catalog-nutrixx-4a993cda58f40d549d37dc39/food-catalog-nutrixx-4a993cda58f40d549d37dc39.v1.json.gz",
   "receiptUrl": "https://github.com/shari-ar/Nutrixx/releases/download/food-catalog-nutrixx-4a993cda58f40d549d37dc39/food-catalog-nutrixx-4a993cda58f40d549d37dc39.receipt.json",
   "candidateId": "cdb54f25-2547-4312-85b2-ce5d50067366",

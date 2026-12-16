@@ -7,12 +7,13 @@ import {
   type ActiveFoodCatalog,
 } from '@/config/active-food-catalog';
 import { BrowserStageTwoStore } from '@/lib/browser-stage-two';
+import { installStaticCatalog } from '@/lib/catalog-transfer';
 
 import type { ReactNode } from 'react';
 
 export type CatalogStore = Pick<
   BrowserStageTwoStore,
-  'activeCatalogRelease' | 'installCatalog'
+  'activeCatalogRelease' | 'clearCatalogBeforeDownload'
 >;
 
 interface CatalogInstallerState {
@@ -47,12 +48,8 @@ export function CatalogInstaller({
       store ?? {
         activeCatalogRelease: () =>
           new BrowserStageTwoStore().activeCatalogRelease(),
-        installCatalog: (file, expectedReleaseId, signal) =>
-          new BrowserStageTwoStore().installCatalog(
-            file,
-            expectedReleaseId,
-            signal,
-          ),
+        clearCatalogBeforeDownload: () =>
+          new BrowserStageTwoStore().clearCatalogBeforeDownload(),
       },
     [store],
   );
@@ -90,82 +87,6 @@ export function CatalogInstaller({
     };
   }, [runtime]);
 
-  async function installArtifact(
-    file: File,
-    target: ActiveFoodCatalog,
-    signal: AbortSignal,
-  ) {
-    signal.throwIfAborted();
-    if (file.size !== target.compressedByteLength)
-      throw new TypeError('The catalog download has an unexpected length.');
-    const bytes = await file.arrayBuffer();
-    signal.throwIfAborted();
-    const digest = Array.from(
-      new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)),
-      (byte) => byte.toString(16).padStart(2, '0'),
-    ).join('');
-    if (digest !== target.artifactSha256)
-      throw new TypeError(
-        'The catalog download failed its pinned SHA-256 check.',
-      );
-    signal.throwIfAborted();
-    const releaseId = await runtime.installCatalog(
-      file,
-      target.releaseId,
-      signal,
-    );
-    if (releaseId !== target.releaseId)
-      throw new TypeError(
-        'The installed catalog has an unexpected release ID.',
-      );
-    setRelease(releaseId);
-    setStatus(`Catalog ${releaseId} is verified and active offline.`);
-  }
-
-  async function downloadCatalog(
-    response: Response,
-    target: ActiveFoodCatalog,
-    signal: AbortSignal,
-  ): Promise<File> {
-    signal.throwIfAborted();
-    const contentLength = Number(response.headers.get('content-length'));
-    if (
-      !response.body ||
-      !Number.isFinite(contentLength) ||
-      contentLength <= 0
-    ) {
-      setInstallationPhase('Downloading catalog…');
-      const blob = await response.blob();
-      signal.throwIfAborted();
-      return new File([blob], target.artifactName, {
-        type: 'application/gzip',
-      });
-    }
-
-    const reader = response.body.getReader();
-    const chunks: BlobPart[] = [];
-    let downloadedBytes = 0;
-    setInstallationPhase('Downloading catalog…');
-    setDownloadProgress(0);
-
-    while (true) {
-      signal.throwIfAborted();
-      const { done, value } = await reader.read();
-      if (done) break;
-      if (value) {
-        chunks.push(value);
-        downloadedBytes += value.byteLength;
-        setDownloadProgress(
-          Math.min(100, Math.round((downloadedBytes / contentLength) * 100)),
-        );
-      }
-    }
-
-    return new File(chunks, target.artifactName, {
-      type: 'application/gzip',
-    });
-  }
-
   async function installBundledCatalog(selectedCatalog = target) {
     activeInstallation.current?.abort();
     const controller = new AbortController();
@@ -176,28 +97,21 @@ export function CatalogInstaller({
     setStatus(null);
     setDownloadProgress(null);
     try {
-      const response = await fetch(`/catalog/${selectedCatalog.artifactName}`, {
-        cache: 'no-store',
-        signal: controller.signal,
-      });
-      if (!response.ok) {
-        throw new Error(
-          `Catalog download failed with HTTP ${response.status}.`,
-        );
-      }
-      const artifact = await downloadCatalog(
-        response,
+      setInstallationPhase('Preparing the offline catalog…');
+      const releaseId = await installStaticCatalog(
         selectedCatalog,
         controller.signal,
+        setDownloadProgress,
+        async () => {
+          await runtime.clearCatalogBeforeDownload();
+          setRelease(null);
+          setInstallationPhase(
+            'Downloading, verifying, and saving catalog parts…',
+          );
+        },
       );
-      setDownloadProgress(100);
-      setInstallationPhase(
-        'Verifying, decompressing, and indexing locally… This can take a moment.',
-      );
-      await new Promise<void>((resolve) =>
-        requestAnimationFrame(() => resolve()),
-      );
-      await installArtifact(artifact, selectedCatalog, controller.signal);
+      setRelease(releaseId);
+      setStatus(`Catalog ${releaseId} is verified and active offline.`);
     } catch (cause) {
       const installedRelease = await runtime
         .activeCatalogRelease()
@@ -217,13 +131,16 @@ export function CatalogInstaller({
       ) {
         setCanceled(true);
         setStatus(
-          'Catalog installation canceled. The active catalog is unchanged.',
+          'Catalog installation canceled. Retry to resume saved parts.',
         );
         return;
       }
-      console.error('Offline catalog installation failed.', cause);
+      if (cause instanceof Error) {
+        setError(cause.message);
+        return;
+      }
       setError(
-        'The offline catalog could not be installed. Check your connection and available browser storage, then retry.',
+        'Check your connection and browser storage, then retry. Verified parts saved in this browser will be reused.',
       );
     } finally {
       if (activeInstallation.current === controller) {
@@ -290,10 +207,8 @@ export function CatalogInstaller({
           <p className="mt-1 text-sm leading-6 text-muted">
             {presentation?.pendingDescription?.(viewState) ?? (
               <>
-                This download is about{' '}
-                {Math.ceil(target.compressedByteLength / 1_000_000)} MB. Nutrixx
-                checks its pinned SHA-256 digest and release integrity before
-                storing it in this browser.
+                Installing replaces the previous offline catalog. Retry an
+                interrupted install to continue from the last saved part.
               </>
             )}
           </p>
@@ -310,9 +225,11 @@ export function CatalogInstaller({
             {presentation?.buttonLabel?.(viewState) ??
               (installing
                 ? 'Installing locally…'
-                : release === null
-                  ? 'Install offline catalog'
-                  : 'Update offline catalog')}
+                : error || canceled
+                  ? 'Resume catalog installation'
+                  : release === null
+                    ? 'Install offline catalog'
+                    : 'Update offline catalog')}
           </button>
           {installing ? (
             <button

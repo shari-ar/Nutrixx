@@ -37,6 +37,9 @@ Reusable, application-local React components shared by multiple routes.
 - Keep components accessible, typed, composable, and independent of routes.
 - Keep domain calculations and direct persistence access outside UI components.
 - Keep catalog download, verification, and installation in `CatalogInstaller`.
+  The [installer](catalog-installer.tsx) uses the [resumable client](../lib/catalog-transfer.ts).
+  Retry after an interruption to reuse saved parts. The [tests](catalog-installer.test.tsx)
+  cover cancellation and rejection of incomplete downloads.
 - Give every visible long-running browser operation progress and cancellation.
 - Keep local workbench behavior in `.dev` modules excluded from production.
 - Present nutrient names from the shared 112-component register; keep provider

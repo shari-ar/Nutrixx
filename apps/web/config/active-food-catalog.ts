@@ -7,6 +7,7 @@ export interface ActiveFoodCatalog {
   readonly artifactName: string;
   readonly artifactSha256: string;
   readonly compressedByteLength: number;
+  readonly transferSha256?: string;
   readonly candidateId: string | null;
   readonly artifactUrl: string | null;
   readonly receiptUrl: string | null;
@@ -29,6 +30,9 @@ export function validateActiveFoodCatalog(input: unknown): ActiveFoodCatalog {
     typeof item.compressedByteLength !== 'number' ||
     !Number.isSafeInteger(item.compressedByteLength) ||
     item.compressedByteLength <= 0 ||
+    (item.transferSha256 !== undefined &&
+      (typeof item.transferSha256 !== 'string' ||
+        !/^[a-f0-9]{64}$/.test(item.transferSha256))) ||
     !(
       item.candidateId === null ||
       (typeof item.candidateId === 'string' &&

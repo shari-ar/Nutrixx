@@ -92,6 +92,16 @@ starts the production-like stack, and probes the API and Web endpoints. See
 
 ## Directory documentation policy
 
+The [repository agent rules](AGENTS.md) define how to keep code, folder READMEs,
+and the [technical specification](docs/README.md) in sync. Update affected
+guides with each feature change and link each guide and specification back to
+the implementation. Technical docs define the target behavior; label features
+that are still planned. The [product decisions for agents](AGENTS.md#product-decisions-to-carry-forward)
+point to the specs for planning, local data, and the food catalog.
+
+The [agent resources guide](.agents/README.md) links the delivery skill and
+the [shared project memory](MEMORY.md).
+
 Every project-owned directory must contain a `README.md` that explains its
 purpose, boundaries, contents, and operating conventions. Generated and
 third-party directories such as `.git`, `node_modules`, `.next`, `dist`, and

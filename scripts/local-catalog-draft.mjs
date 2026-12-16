@@ -243,11 +243,16 @@ export async function activateLocalCatalogDraftV1({
   validateCatalogDescriptorV1(descriptor);
   const paths = localCatalogDraftPaths(rootPath);
   await verifyLocalArtifact(rootPath, descriptor);
+  const { buildCatalogV2 } = await import('./build-catalog-v2.mjs');
+  const transferSha256 = await buildCatalogV2(
+    descriptor,
+    path.join(rootPath, 'apps/web/public/catalog'),
+  );
   const updated = validateSession({
     ...session,
     updatedAt,
     draftRevision: session.draftRevision + 1,
-    draftCatalog: descriptor,
+    draftCatalog: { ...descriptor, transferSha256 },
   });
   await Promise.all([
     atomicJson(paths.session, updated),

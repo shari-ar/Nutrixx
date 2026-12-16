@@ -1,5 +1,8 @@
 # Web static configuration
 
+[Transfer settings](catalog-transfer.ts) name the browser catalog database.
+The [active descriptor](active-food-catalog.json) pins the package manifest.
+
 Typed, non-secret configuration that describes Web presentation such as product
 metadata, navigation, and external links. User facts, meals, recipes, and
 catalog data stay in their browser-backed domain adapters rather than static

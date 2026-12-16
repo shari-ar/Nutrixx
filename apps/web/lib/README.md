@@ -1,5 +1,10 @@
 # Web runtime services
 
+The [catalog client](catalog-transfer.ts) runs the [worker installer](catalog-v2-install.ts).
+The [catalog cache](catalog-v2-cache.ts) stores one bounded payload per part and
+tracks the next part. See the [transfer standard](../../../docs/data/multisource-food-catalog.md#catalog-v2-browser-installation).
+Clearing local data also removes partial transfers.
+
 This directory contains browser-only service boundaries used by client
 components. Services may coordinate approved Web Platform APIs and Nutrixx
 adapters, but they must not contain presentation code or silently transmit

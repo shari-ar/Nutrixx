@@ -44,3 +44,23 @@ The integration adds 339,870 known pairs. Whole-catalog coverage reaches 38.10% 
 The source material comes from the [USDA FoodData Central downloads](https://fdc.nal.usda.gov/download-datasets/), [Canadian Nutrient File open data](https://open.canada.ca/data/en/dataset/1b6139bd-ed7e-4043-bc28-ff00e10f3109), [AFCD Release 3 data files](https://www.foodstandards.gov.au/science-data/food-nutrient-databases/afcd/data-files), the [CoFID 2021 workbook and guide](https://www.gov.uk/government/publications/composition-of-foods-integrated-dataset-cofid), and the [official Ciqual 2025 workbook and XML files](https://zenodo.org/records/17550133). Cite the fifth dataset as “Anses. 2025. Ciqual French food composition table.” The integration report in the ignored reference workbench records input SHA-256 hashes, source-specific exclusions, component coverage, and the released artifact SHA-256. `scripts/extract-afcd-release.py`, `scripts/extract-cofid-2021.py`, and `scripts/extract-ciqual-2025.py` extract keyed source rows; `scripts/build-multisource-food-catalog.mjs` merges and audits the sources. `packages/food-knowledge/verify-food-catalog-release.mjs` verifies the compressed artifact against its receipt.
 
 The active-catalog descriptor pins the release ID, compressed byte length, SHA-256 digest, and delivery URLs. DevContainer preparation downloads and verifies the published artifact and receipt. The documentation deployment copies the same verified release into the site's `/catalog/` path for same-origin browser installation. Generated source files and releases remain outside Git history.
+
+## Catalog V2 browser installation
+
+The release process derives extensionless static packages from the verified
+release archive. GitHub Pages and DevContainer preparation generate the same
+packages. The Web descriptor pins the SHA-256 of the package manifest.
+The manifest identifies the source archive and records the SHA-256 and exact
+compressed and expanded size of every part. Each independently compressed
+part contains complete food revisions, their portions, observations, and
+referenced sources. Each expanded part is at most 4 MiB.
+
+Before downloading, the browser removes the previous offline catalog and its
+derived caches. Meals, recipes, and profile data remain in local storage.
+A worker fetches, verifies, decompresses, and stores each part in IndexedDB
+before fetching the next part. A retry resumes the same manifest from the
+last committed part. The replacement becomes available after the last part
+commits. An interrupted replacement leaves the catalog unavailable until
+installation finishes. HTTP failures stop the installation.
+
+[Package builder](https://github.com/shari-ar/Nutrixx/blob/main/scripts/build-catalog-v2.mjs) · [Browser implementation](https://github.com/shari-ar/Nutrixx/blob/main/apps/web/lib/README.md)

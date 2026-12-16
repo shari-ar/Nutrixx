@@ -164,6 +164,11 @@ describe('browser storage service', () => {
     expect(adapter.deleteDatabase).toHaveBeenNthCalledWith(
       4,
       indexedDB,
+      'nutrixx-catalog-transfer-v1',
+    );
+    expect(adapter.deleteDatabase).toHaveBeenNthCalledWith(
+      5,
+      indexedDB,
       LOCAL_USER_DATABASE_NAME,
     );
     expect(localStorage.getItem('nutrixx:last-verified-export')).toBeNull();
