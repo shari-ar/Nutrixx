@@ -72,8 +72,9 @@ it.
 
 - This technical specification takes precedence over implementation and folder
   READMEs. Keep planned requirements in place as implementation catches up. The
-  [repository guide](../README.md#directory-documentation-policy) and
-  [agent rules](../AGENTS.md) explain how to synchronize and cross-link changes.
+  [repository guide](https://github.com/shari-ar/Nutrixx/blob/main/README.md#directory-documentation-policy)
+  and [agent rules](https://github.com/shari-ar/Nutrixx/blob/main/AGENTS.md)
+  explain how to synchronize and cross-link changes.
 - OpenAPI defines HTTP schemas and operations; prose explains conventions only.
 - The plan-and-entitlement policy defines human product promises; a future
   versioned machine-readable catalog will enforce the same values at runtime.
