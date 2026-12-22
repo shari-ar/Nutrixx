@@ -1,11 +1,13 @@
 'use client';
 
+import {
+  StartingProfileV1Schema,
+  type StartingProfileV1,
+} from '@nutrixx/user-context';
 import Link from 'next/link';
 import { useEffect, useState, type FormEvent } from 'react';
 
 import { BrowserOnboardingStore } from '@/lib/browser-onboarding';
-
-import type { StartingProfileV1 } from '@nutrixx/user-context';
 
 export function PlanningSettingsPanel() {
   const [profile, setProfile] = useState<
@@ -41,12 +43,12 @@ export function PlanningSettingsPanel() {
       const value = await new BrowserOnboardingStore().savePlanningPreferences(
         {
           ageYears: Number(form.get('ageYears')),
-          planningEligibility: form.get('planningEligibility') as NonNullable<
-            StartingProfileV1['planningEligibility']
-          >,
-          planningHistory: form.get('planningHistory') as NonNullable<
-            StartingProfileV1['planningHistory']
-          >,
+          planningEligibility: StartingProfileV1Schema.shape.planningEligibility
+            .unwrap()
+            .parse(form.get('planningEligibility')),
+          planningHistory: StartingProfileV1Schema.shape.planningHistory
+            .unwrap()
+            .parse(form.get('planningHistory')),
           useProvisionalPlanningLimits:
             form.get('useProvisionalPlanningLimits') === 'on',
         },

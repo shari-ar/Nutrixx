@@ -55,6 +55,14 @@
     "build": "npm run contract:build && npm run build:packages && npm run build --workspace=@nutrixx/api && npm run build --workspace=@nutrixx/web",
     "check": "npm run docs:check && npm run config:check && npm run format:check && npm run quality:code && npm run docs:build && npm run lint && npm run test && npm run build && npm run production:boundary:check"
   },
+  "overrides": {
+    "vitepress": {
+      "vite": "6.4.6"
+    },
+    "vitest": {
+      "vite": "8.3.7"
+    }
+  },
   "devDependencies": {
     "@redocly/cli": "2.53.3",
     "husky": "9.1.7",
