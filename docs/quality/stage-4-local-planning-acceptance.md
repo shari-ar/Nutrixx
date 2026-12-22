@@ -2,7 +2,7 @@
 
 | Field         | Value                                            |
 | ------------- | ------------------------------------------------ |
-| Status        | Evidence collected; release gate open            |
+| Status        | Release acceptance protocol                      |
 | Audience      | Engineering, quality, product, nutrition science |
 | Owner         | Nutrixx Quality                                  |
 | Last reviewed | 2026-11-07                                       |
@@ -38,79 +38,33 @@ browser profile and localhost request keep user records outside the corpus. The
 optional `local` mode installs the catalog in its temporary profile and measures
 the actual create-and-reload workflow.
 
-## Recorded results
+## Active release
 
-The Node audit classified all 8,156 entries and the independent reviewer
-approved the complete ranking. It found 3,839 comparable, 3,972
-evidence-limited, and 345 preparation-required entries. A repeated ranking
-produced the identical result, with its SHA-256 captured in the local report.
-An unknown iron observation stayed `EVIDENCE_LIMITED` with no numeric rank;
-the zero-iron hard limit classified a known-iron candidate as `EXCLUDED`, and
-an empty available-only inventory classified it as `UNAVAILABLE`. On
-the local Linux container, catalog load, mapping, input preparation, and
-ranking plus review took approximately 2.4 s, 1.4 s, 0.9 s, and 3.4 s;
-peak resident memory was approximately 2.1 GB. These are process-level
-diagnostics rather than browser sign-off.
+The [development acceptance route](https://github.com/shari-ar/Nutrixx/blob/main/apps/web/app/acceptance/README.md)
+can install the active catalog in an isolated browser profile. Pass `active`
+to `scripts/stage-4-browser-runner.mjs` to measure the create-and-reload path.
 
-On 2026-11-07, the same full-catalog Node acceptance completed with the active
-`next-meal-hierarchical-robust-v1` policy in 20.4 seconds. The independent
-review approved the complete result, including deterministic replay. This is
-correctness and full-catalog feasibility evidence. Browser p95 and
-supported-device performance require separate measured evidence.
+Run `NUTRIXX_ACCEPTANCE_ACTIVE=1 npm run test:acceptance --workspace=@nutrixx/web`
+inside the web container with the active artifact already available locally.
+The command writes `.temp/stage-4-acceptance/active-report.json` separately
+from the pinned USDA report.
 
-Both browser runs used one Windows workstation with an Intel Core i5-11400,
-24 GB physical memory, and headless Chromium-family browsers. The pinned
-artifact and all 8,156 catalog identities matched the Node audit.
+## Exit criteria
 
-| Browser | Earlier UI gap | Unified-worker ranking p95 | Current UI gap |
-| ------- | -------------- | -------------------------- | -------------- |
-| Chrome  | 2,647 ms       | 3,460 ms                   | 17 ms          |
-| Edge    | 2,670 ms       | 3,263 ms                   | 17 ms          |
+Use the [Free next-meal contract](../engines/next-meal-contract.md) and the
+[quality floor](../decisions/ADR-0019-free-next-meal-quality-floor.md) to
+evaluate each release candidate.
 
-The unified worker loads and maps the full catalog, constructs the input, and
-runs five independent reviewed rankings. It sends a compact result to the UI.
-The earlier implementation started a ranking worker for each sample, so its
-worker-duration measurements use a different boundary. The UI-gap measurements
-show the responsiveness change on this workstation.
+| Gate                                    | Required evidence                                                                                                                                                                             |
+| --------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Complete catalog and independent review | Classify every entry in the advertised catalog, verify the processed count, and independently approve the published ranking.                                                                  |
+| Sparse composition and hard constraints | Keep unknown nutrient values evidence-limited without a numeric rank when evidence is required. Verify hard-rule and inventory exclusions and rejection of tampered explanations.             |
+| Deterministic replay                    | Repeat the pinned input under the same policy and compare the full result, including scores, order, and hash.                                                                                 |
+| Rolling-horizon continuation            | Independently reproduce the continuation and its scores for the full catalog under the versioned policy.                                                                                      |
+| Browser performance                     | Record worker duration, main-thread responsiveness, and full creation and reopening latency on representative supported browser/device pairs. Evaluate the results against the quality floor. |
+| Typed outcomes and cancellation         | Exercise the full outcome contract, including cancellation, bounded previews, and worker limits. Verify that a global rank requires complete coverage.                                        |
+| Offline user journey                    | Verify installation, offline ranking, reopening, selection, recording the actual meal, and recalculation on representative supported browser/device pairs.                                    |
 
-An isolated Chrome profile also completed the real local IndexedDB installation,
-recommendation, and saved-run reload with all 8,156 foods. Creation took 52.7 s
-with a 118 ms maximum UI timer gap; reload took 16.9 s with a 14 ms gap. The
-profile yielded zero comparable candidates under its newly started user context,
-so the corpus ranking above remains the comparable-candidate evidence. This
-end-to-end latency needs optimization before release, even though the interface
-stays responsive. Additional device measurements and selection/logging evidence
-remain release work.
-
-After this measurement, a digest-checked display projection and an incremental,
-short-lived worker catalog were added. The view excludes unranked candidate
-composition and is invalidated by canonical transaction sequence, active
-catalog release, policy release, or expiry. The worker reuses the mapped
-immutable release and remaps changed local revisions. Its disposable mapped
-release cache also survives page visits without altering the verified USDA
-artifact. The 52.7 s and 16.9 s
-figures above are the pre-optimization baseline; a new browser measurement is
-required before claiming a latency improvement or closing the gate.
-
-## Exit decision
-
-| Gate                                              | Evidence and disposition                                                                                                                                                           |
-| ------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Pinned full-catalog census and independent review | Pass: one classification per entry, complete processed count, and approved ranking                                                                                                 |
-| Sparse composition handling                       | Pass: an unknown nutrient remains evidence-limited; golden tests cover hard-rule and explanation tampering                                                                         |
-| Deterministic policy and temporal replay          | Pass: engine unit fixtures and identical repeated full-catalog ranking; result hash recorded in the local report                                                                   |
-| Browser worker budget on the measured workstation | Pass for the five worker-only runs in each named browser                                                                                                                           |
-| Responsive local workflow                         | Pass on the measured workstation: 17 ms fixture gaps; 118 ms create and 14 ms reload gaps in the installed-cache journey                                                           |
-| Full local-journey latency                        | Open: the first installed-cache creation took 52.7 s and saved-run reload took 16.9 s on this workstation                                                                          |
-| Supported device/browser matrix                   | Open: Chrome and Edge measurements share one workstation; additional representative devices need measured results                                                                  |
-| Complete outcome and cancellation contract        | Open: the active browser flow exposes `READY` and `NEEDS_INPUT`; the eight-status contract and cancellation remain to implement                                                    |
-| Full offline user journey                         | Open: measure installed-cache load, actual selection, cancellation, and logging on each supported browser/device pair                                                              |
-| Rolling-horizon continuation                      | Pass for full-catalog Node acceptance: three-day hierarchical robust continuation completed and independently reviewed in 20.4 s; browser/device performance sign-off remains open |
-
-Stage 4 exit remains open. The next release candidate needs faster local
-creation and reload, typed non-ready outcomes and cancellation, full-catalog
-rolling-horizon performance measurements, additional device measurements, and
-complete selection/logging evidence before sign-off.
-The [Free next-meal contract](../engines/next-meal-contract.md) and
-[quality floor](../decisions/ADR-0019-free-next-meal-quality-floor.md)
-remain the governing criteria.
+Keep measured results in the generated reports. Retain the reports used for
+sign-off with the release candidate, including its commit, catalog and policy
+versions, browser, and device. File defects in the issue tracker.

@@ -80,14 +80,11 @@ and [quality floor](../decisions/ADR-0019-free-next-meal-quality-floor.md).
 The [next-meal planning doctrine](../engines/next-meal-planning.md) defines the
 product semantics, and the
 [next-meal engine contract](../engines/next-meal-contract.md) defines the Stage
-4 boundary. Candidate preparation, history-aware robust rolling-horizon
-ranking, validation, and browser integration are implemented. The
-[Stage 4 acceptance evidence](../quality/stage-4-local-planning-acceptance.md)
-confirms a complete, independently reviewed 8,156-food census and records
-browser performance on one workstation. Worker-based preparation and saved-run
-loading meet the responsiveness check on that workstation. Full local-journey
-latency, complete typed outcomes and cancellation, and the supported device
-matrix keep the exit gate open.
+4 boundary. The
+[Stage 4 acceptance protocol](../quality/stage-4-local-planning-acceptance.md)
+defines how to verify the full candidate census, independent review, typed
+outcomes and cancellation, and offline journey performance on supported
+browsers and devices.
 
 Exit: the complete advertised Free contract passes; mandatory fixtures show
 zero escaped hard violations. AI-dependent optimizer features remain excluded.

@@ -728,9 +728,13 @@ export function NextMealExplanation({
                       {
                         id: `${fact.ruleId}:recorded`,
                         stage: 'INPUT',
-                        label: 'Recorded intake',
+                        label: fact.weightedHistory
+                          ? 'Weighted recorded intake'
+                          : 'Recorded intake',
                         value: `${decimal(fact.recordedAmount)} ${fact.unit.code}`,
-                        source: `${fact.acceptedMealIds.length} accepted meal record${fact.acceptedMealIds.length === 1 ? '' : 's'} inside this rule window.`,
+                        source: fact.weightedHistory
+                          ? 'Recorded amounts count at 100% today, 50% yesterday, and 25% the day before.'
+                          : `${fact.acceptedMealIds.length} accepted meal record${fact.acceptedMealIds.length === 1 ? '' : 's'} inside this rule window.`,
                         derivation:
                           'The engine summed recognized intake from the accepted meal records.',
                       },
@@ -856,7 +860,9 @@ export function NextMealExplanation({
                             <dl className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-5">
                               {[
                                 [
-                                  'Recorded',
+                                  fact.weightedHistory
+                                    ? 'Weighted recorded'
+                                    : 'Recorded',
                                   `${decimal(fact.recordedAmount)} ${fact.unit.code}`,
                                 ],
                                 [

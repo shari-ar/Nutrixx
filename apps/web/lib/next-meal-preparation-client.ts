@@ -1,3 +1,12 @@
+import {
+  completeNextMealOutcome,
+  initialNextMealCheckpoint,
+  NEXT_MEAL_WORKER_LIMIT_MS,
+  type NextMealAttemptV1,
+  type NextMealOutcomeCheckpointV1,
+  type NextMealOutcomeV1,
+} from './next-meal-outcome';
+
 import type {
   NextMealIntentionV1,
   NextMealRankingChunkHintsV1,
@@ -7,15 +16,16 @@ import type { DeclaredInventoryItemV1 } from './next-meal-input';
 import type {
   NextMealCandidateExplanationV1,
   PlanningCalibrationReportV1,
-  PlanningFeasibilityDiagnosisV1,
 } from '@nutrixx/optimizer-engine';
 import type { StartingProfileV1 } from '@nutrixx/user-context';
 
 export type NextMealPreparationRequestV1 =
   | {
       readonly kind: 'LOCAL_RECOMMENDATION';
+      readonly attempt: NextMealAttemptV1;
       readonly profile: StartingProfileV1;
       readonly inventory: readonly DeclaredInventoryItemV1[] | null;
+      readonly inventoryRevision?: number;
       readonly rankingChunkHints?: NextMealRankingChunkHintsV1;
     }
   | { readonly kind: 'LOCAL_LOAD'; readonly profile: StartingProfileV1 }
@@ -43,6 +53,7 @@ export interface NextMealPreparationProgressV1 {
     | 'scoring-catalog'
     | 'solving-shadow-milp'
     | 'saving-recommendation'
+    | 'publishing-recommendation'
     | 'validating-selection'
     | 'saving-selection'
     | 'preparing-meal-form';
@@ -55,18 +66,7 @@ export interface NextMealPreparationProgressV1 {
 export type NextMealPreparationResultV1 =
   | {
       readonly status: 'RECOMMENDATION';
-      readonly result:
-        | { readonly status: 'READY'; readonly runId: string }
-        | {
-            readonly status: 'NEEDS_INPUT';
-            readonly reasonCodes: readonly string[];
-            readonly diagnosis?: PlanningFeasibilityDiagnosisV1;
-          }
-        | {
-            readonly status: 'INFEASIBLE';
-            readonly reasonCodes: readonly string[];
-            readonly diagnosis: PlanningFeasibilityDiagnosisV1;
-          };
+      readonly result: NextMealOutcomeV1;
     }
   | {
       readonly status: 'SNAPSHOT';
@@ -88,6 +88,11 @@ export type NextMealPreparationResultV1 =
 
 export type NextMealPreparationMessageV1 =
   | NextMealPreparationProgressV1
+  | { readonly status: 'PUBLISH' }
+  | {
+      readonly status: 'CHECKPOINT';
+      readonly checkpoint: NextMealOutcomeCheckpointV1;
+    }
   | NextMealPreparationResultV1;
 
 let pending = Promise.resolve();
@@ -199,10 +204,6 @@ function cancellationError(): Error {
   return error;
 }
 
-// Catalog preparation is deliberately local. Five minutes leaves slower
-// devices enough headroom while still releasing a stalled worker deterministically.
-const LOCAL_PREPARATION_TIMEOUT_MS = 300_000;
-
 /** Runs one bounded operation per worker so large catalog graphs are released immediately. */
 export function prepareNextMealInWorker(
   request: NextMealPreparationRequestV1,
@@ -210,13 +211,31 @@ export function prepareNextMealInWorker(
   signal?: AbortSignal,
 ): Promise<NextMealPreparationResultV1> {
   const result = pending.then(() => {
-    if (signal?.aborted) throw cancellationError();
+    let checkpoint = initialNextMealCheckpoint;
+    const cancelled = (attempt: NextMealAttemptV1) => ({
+      status: 'RECOMMENDATION' as const,
+      result: completeNextMealOutcome(attempt, checkpoint, {
+        status: 'CANCELLED',
+        reasonCodes: [
+          signal?.reason === 'superseded' ||
+          signal?.reason === 'cancelled-by-user'
+            ? signal.reason
+            : 'cancelled-by-application',
+        ],
+      }),
+    });
+    if (signal?.aborted) {
+      if (request.kind === 'LOCAL_RECOMMENDATION')
+        return cancelled(request.attempt);
+      throw cancellationError();
+    }
     return new Promise<NextMealPreparationResultV1>((resolve, reject) => {
       const worker = new Worker(
         new URL('../workers/next-meal-preparation.worker.ts', import.meta.url),
         { type: 'module' },
       );
       let settled = false;
+      let publishing = false;
       const finish = (completion: () => void) => {
         if (settled) return;
         settled = true;
@@ -229,17 +248,57 @@ export function prepareNextMealInWorker(
       };
       const fail = (message: string) =>
         finish(() => reject(new TypeError(message)));
-      const abort = () => finish(() => reject(cancellationError()));
-      const timer = setTimeout(
-        () => fail('Local preparation exceeded its 5-minute limit.'),
-        LOCAL_PREPARATION_TIMEOUT_MS,
-      );
+      const abort = () => {
+        if (publishing) return;
+        finish(() =>
+          request.kind === 'LOCAL_RECOMMENDATION'
+            ? resolve(cancelled(request.attempt))
+            : reject(cancellationError()),
+        );
+      };
+      const timer = setTimeout(() => {
+        if (request.kind !== 'LOCAL_RECOMMENDATION') {
+          fail('Local preparation exceeded its 5-minute limit.');
+          return;
+        }
+        finish(() =>
+          resolve({
+            status: 'RECOMMENDATION',
+            result: completeNextMealOutcome(request.attempt, checkpoint, {
+              status: 'SEARCH_LIMIT',
+              reasonCodes: ['worker-budget-exhausted'],
+              limitMs: NEXT_MEAL_WORKER_LIMIT_MS,
+            }),
+          }),
+        );
+      }, NEXT_MEAL_WORKER_LIMIT_MS);
       signal?.addEventListener('abort', abort, { once: true });
       worker.onmessage = (
         event: MessageEvent<NextMealPreparationMessageV1>,
       ) => {
         if (settled) return;
         const message = event.data;
+        if (message.status === 'PUBLISH') {
+          if (request.kind !== 'LOCAL_RECOMMENDATION' || publishing) return;
+          publishing = true;
+          clearTimeout(timer);
+          try {
+            worker.postMessage('PUBLISH');
+          } catch {
+            workerFailed();
+            return;
+          }
+          onProgress?.({
+            status: 'PROGRESS',
+            stage: 'publishing-recommendation',
+            message: 'Publishing the validated local recommendation…',
+          });
+          return;
+        }
+        if (message.status === 'CHECKPOINT') {
+          checkpoint = message.checkpoint;
+          return;
+        }
         if (message.status === 'PROGRESS') {
           if (
             (message.stage === 'classifying-catalog' ||
@@ -255,19 +314,52 @@ export function prepareNextMealInWorker(
           onProgress?.(message);
           return;
         }
+        if (
+          request.kind === 'LOCAL_RECOMMENDATION' &&
+          message.status === 'FAILED'
+        ) {
+          finish(() =>
+            resolve({
+              status: 'RECOMMENDATION',
+              result: completeNextMealOutcome(request.attempt, checkpoint, {
+                status: 'ERROR',
+                reasonCodes: [message.reasonCode],
+              }),
+            }),
+          );
+          return;
+        }
         finish(() => resolve(message));
       };
-      worker.onerror = () =>
-        fail('The local preparation worker could not complete.');
+      const workerFailed = () => {
+        if (request.kind !== 'LOCAL_RECOMMENDATION') {
+          fail('The local preparation worker could not complete.');
+          return;
+        }
+        finish(() =>
+          resolve({
+            status: 'RECOMMENDATION',
+            result: completeNextMealOutcome(request.attempt, checkpoint, {
+              status: 'ERROR',
+              reasonCodes: ['worker-failed'],
+            }),
+          }),
+        );
+      };
+      worker.onerror = workerFailed;
       const hints =
         request.kind === 'LOCAL_RECOMMENDATION'
           ? initialChunkHints()
           : undefined;
-      worker.postMessage(
-        request.kind === 'LOCAL_RECOMMENDATION' && hints
-          ? { ...request, rankingChunkHints: hints }
-          : request,
-      );
+      try {
+        worker.postMessage(
+          request.kind === 'LOCAL_RECOMMENDATION' && hints
+            ? { ...request, rankingChunkHints: hints }
+            : request,
+        );
+      } catch {
+        workerFailed();
+      }
     });
   });
   pending = result.then(

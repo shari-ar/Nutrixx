@@ -32,6 +32,7 @@ export type NextMealDisplayRunV1 = Omit<
   'explanations' | 'replayArtifact'
 > & {
   readonly explanations: readonly NextMealDisplayExplanationV1[];
+  readonly inventoryOnly?: boolean;
 };
 
 export type NextMealDisplaySnapshotV1 =
@@ -51,7 +52,7 @@ interface StoredView {
 function currentPlanningViewPolicyKey(): string {
   const reference = getAdultDriBaselineReleaseV1();
   return [
-    'display-v1',
+    'display-v2',
     NEXT_MEAL_RANKING_POLICY_VERSION_V1,
     NEXT_MEAL_DAILY_BASELINE_POLICY_VERSION_V1,
     reference.releaseId,
@@ -80,6 +81,9 @@ export function projectPlanningSnapshot(
     ...snapshot,
     run: {
       ...displayRun,
+      inventoryOnly: _replayArtifact
+        ? _replayArtifact.request.candidates.inventory.mode === 'AVAILABLE_ONLY'
+        : 'inventoryOnly' in displayRun && displayRun.inventoryOnly === true,
       explanations: snapshot.run.explanations.map((entry) => {
         const existingCount =
           'comparisonCount' in entry ? entry.comparisonCount : undefined;

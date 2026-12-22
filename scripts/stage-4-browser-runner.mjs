@@ -4,14 +4,19 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { DEFAULT_WEB_PORT } from '@nutrixx/config/application';
+import { DEFAULT_WEB_PORT } from '../packages/config/application.mjs';
 
 const browserPath = process.argv[2];
 const deviceLabel = process.argv[3];
-const mode = process.argv[4] === 'local' ? 'run-local' : 'run';
+const mode =
+  process.argv[4] === 'active'
+    ? 'run-active'
+    : process.argv[4] === 'local'
+      ? 'run-local'
+      : 'run';
 if (!browserPath || !deviceLabel) {
   throw new TypeError(
-    'Usage: node scripts/stage-4-browser-runner.mjs <browser-executable> <device-label>',
+    'Usage: node scripts/stage-4-browser-runner.mjs <browser-executable> <device-label> [local|active]',
   );
 }
 
@@ -125,7 +130,8 @@ try {
     url: `http://localhost:${String(DEFAULT_WEB_PORT)}/acceptance?${mode}`,
   });
 
-  const deadline = Date.now() + 180_000;
+  const timeoutMs = mode === 'run-active' ? 600_000 : 180_000;
+  const deadline = Date.now() + timeoutMs;
   let outcome = null;
   while (Date.now() < deadline) {
     const evaluated = await connection.command('Runtime.evaluate', {
@@ -140,11 +146,11 @@ try {
     });
     outcome = evaluated.result?.value ?? null;
     if (outcome !== null) break;
-    await delay(1_000);
+    await delay(5_000);
   }
   if (outcome === null)
     throw new TypeError(
-      'The browser acceptance page did not finish within 180 seconds.',
+      `The browser acceptance page did not finish within ${timeoutMs / 1000} seconds.`,
     );
   if (outcome.kind === 'error') throw new TypeError(outcome.value);
   const measurement = JSON.parse(outcome.value);

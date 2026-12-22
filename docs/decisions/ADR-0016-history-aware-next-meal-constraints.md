@@ -47,8 +47,8 @@ reference type and release, intake-source scope, temporal basis, duration or
 period count, aggregation, units, evidence citation, and policy version. The
 temporal basis distinguishes the effective nutrition day, elapsed-time rolling
 intake, and supported usual-intake summaries. The engine evaluates each rule
-against its own window; a 24-hour or 72-hour rule enters a release only with
-evidence for that exact comparison and its intended use.
+against its own window. Permanent nutrient-specific rules require evidence for
+the exact comparison and its intended use.
 
 An initial private-MVP release can use already sourced daily references for
 their documented planning purpose. Nutrient-specific rolling rules join the
@@ -84,6 +84,32 @@ Declared exclusions, edible portions, and applicable hard rules take priority
 over soft scores. The candidate inventory restriction in
 [ADR-0018](ADR-0018-next-meal-lifecycle-and-inventory.md) is an additional
 user-selected availability gate.
+
+## Interim 24-hour lookback
+
+By default, the Free planner sums recorded intake from the preceding 24 elapsed
+hours, including meals from the previous nutrition day when they fall inside
+that window. It compares that sum with the published daily nutrient target and
+keeps the same daily target for forecasts. This is a provisional product
+decision for ranking. The reference source establishes the daily target;
+the provisional product policy defines the rolling window. Hard safety
+limits and the Nutrition views keep their own time rules.
+
+Settings also offers the current nutrition day alone or the current nutrition
+day and its two immediately preceding nutrition days. The three-day comparison
+weights those days at 100%, 50%, and 25% respectively, for both recorded intake
+and the daily target for the represented days. The next portion counts at full
+weight, and the forecast retains the daily target. These user-selected
+comparisons are product policies for the ranking objective. The frozen input
+retains the original meal amounts and the boundaries used to calculate weights.
+
+Before adopting a permanent policy, review whether to keep the rolling
+baseline, return to nutrition days, or use distinct windows for individual
+nutrients. A permanent elapsed-time rule must carry a separately sourced
+target for its exact intake window, distinct from the daily forecast target.
+
+The [browser input builder](../../apps/web/lib/next-meal-input.ts) records
+this decision in the versioned baseline policy.
 
 ## Consequences
 

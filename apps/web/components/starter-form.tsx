@@ -4,10 +4,16 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useState, type FormEvent } from 'react';
 
+import { FoodPicker } from '@/components/food-picker';
 import {
   BrowserOnboardingStore,
   type StartingProfileFormValues,
 } from '@/lib/browser-onboarding';
+import { BrowserStageTwoStore } from '@/lib/browser-stage-two';
+import {
+  encodeExactExclusion,
+  exactExclusionLabel,
+} from '@/lib/next-meal-restrictions';
 
 import type { StartingProfileV1 } from '@nutrixx/user-context';
 
@@ -33,6 +39,9 @@ export function StarterForm({
   const [editing, setEditing] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [exactExclusions, setExactExclusions] = useState<readonly string[]>([]);
+  const [restrictionPicker, setRestrictionPicker] =
+    useState<BrowserStageTwoStore | null>(null);
   const offline = typeof navigator !== 'undefined' && !navigator.onLine;
 
   useEffect(() => {
@@ -41,7 +50,12 @@ export function StarterForm({
     void onboardingStore
       .load()
       .then((result) => {
-        if (active) setProfile(result);
+        if (active) {
+          setProfile(result);
+          setExactExclusions(
+            result?.foodRestrictions.filter(exactExclusionLabel) ?? [],
+          );
+        }
       })
       .catch(() => {
         if (active) {
@@ -65,6 +79,10 @@ export function StarterForm({
     const form = new FormData(event.currentTarget);
     const values: StartingProfileFormValues = {
       ageYears: Number(form.get('ageYears')),
+      planningEligibility: (form.get('planningEligibility') ||
+        'undisclosed') as NonNullable<
+        StartingProfileFormValues['planningEligibility']
+      >,
       heightCentimeters: String(form.get('heightCentimeters')),
       weightKilograms: String(form.get('weightKilograms')),
       physiologicalReference: String(
@@ -73,11 +91,19 @@ export function StarterForm({
       primaryGoal: String(
         form.get('primaryGoal'),
       ) as StartingProfileFormValues['primaryGoal'],
-      foodRestrictions: String(form.get('foodRestrictions') ?? '')
-        .split(',')
-        .map((value) => value.trim())
-        .filter(Boolean),
+      foodRestrictions: [
+        ...String(form.get('foodRestrictions') ?? '')
+          .split(',')
+          .map((value) => value.trim())
+          .filter(Boolean),
+        ...exactExclusions,
+      ],
     };
+    if (values.foodRestrictions.length > 20) {
+      setError('Save up to 20 food restrictions and exact exclusions.');
+      setSaving(false);
+      return;
+    }
     try {
       const saved = await (store ?? new BrowserOnboardingStore()).save(values);
       setProfile(saved);
@@ -255,13 +281,104 @@ export function StarterForm({
           Food restrictions or allergies
           <input
             className={fieldClassName}
-            defaultValue={profile?.foodRestrictions.join(', ')}
+            defaultValue={profile?.foodRestrictions
+              .filter((value) => !exactExclusionLabel(value))
+              .join(', ')}
             name="foodRestrictions"
             placeholder="For example: vegetarian, peanut allergy"
             type="text"
           />
         </label>
 
+        <div>
+          <p className="text-sm text-muted">
+            Exact exclusions apply to the selected food or recipe in Planning.
+            Use the restrictions field for allergies or ingredient restrictions.
+          </p>
+          <button
+            className="mt-2 rounded-xl border border-separator px-3 py-2 text-sm font-semibold"
+            type="button"
+            aria-expanded={restrictionPicker !== null}
+            onClick={() =>
+              setRestrictionPicker((current) =>
+                current ? null : new BrowserStageTwoStore(),
+              )
+            }
+          >
+            {restrictionPicker
+              ? 'Hide exclusion search'
+              : 'Exclude an exact food or recipe'}
+          </button>
+          {restrictionPicker ? (
+            <FoodPicker
+              includeRecipes
+              label="Find an exact food or recipe to exclude"
+              onSelect={(choice) => {
+                const restriction = encodeExactExclusion(choice);
+                const identity = restriction.split(' ')[0];
+                setExactExclusions((current) => [
+                  ...current.filter(
+                    (value) => value.split(' ')[0] !== identity,
+                  ),
+                  restriction,
+                ]);
+                setRestrictionPicker(null);
+              }}
+              store={restrictionPicker}
+            />
+          ) : null}
+          {exactExclusions.length ? (
+            <ul
+              className="mt-2 space-y-2 text-sm"
+              aria-label="Exact exclusions"
+            >
+              {exactExclusions.map((restriction) => (
+                <li key={restriction} className="flex items-center gap-2">
+                  <span>{exactExclusionLabel(restriction)}</span>
+                  <button
+                    className="rounded-lg border border-separator px-2 py-1"
+                    type="button"
+                    aria-label={`Remove exclusion for ${exactExclusionLabel(restriction)}`}
+                    onClick={() =>
+                      setExactExclusions((current) =>
+                        current.filter((value) => value !== restriction),
+                      )
+                    }
+                  >
+                    Remove
+                  </button>
+                </li>
+              ))}
+            </ul>
+          ) : null}
+        </div>
+
+        <label className="block text-sm font-medium">
+          Does any of this apply to you?
+          <select
+            className={fieldClassName}
+            name="planningEligibility"
+            required
+            defaultValue={profile?.planningEligibility ?? ''}
+          >
+            <option value="" disabled>
+              Select an answer
+            </option>
+            <option value="general-wellness">None of these apply</option>
+            <option value="pregnancy">I am pregnant</option>
+            <option value="lactation">I am breastfeeding</option>
+            <option value="higher-risk">
+              I have a condition or treatment that affects what I can eat
+            </option>
+            <option value="undisclosed">
+              I am unsure or prefer not to answer
+            </option>
+          </select>
+          <span className="mt-1 block text-xs text-muted">
+            Your answer stays in this browser. Meal recommendations are
+            available for adults who confirm none of these apply.
+          </span>
+        </label>
         {profile ? null : (
           <label className="flex items-start gap-3 rounded-2xl border border-separator bg-background/55 p-4 text-sm leading-6">
             <input

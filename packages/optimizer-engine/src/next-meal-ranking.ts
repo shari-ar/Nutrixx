@@ -148,6 +148,12 @@ export const NextMealRankingRequestSchema = z
             source: EvidenceSourceV1Schema,
           }),
           forecastTargetPerDay: PositiveAmountSchema,
+          weightedHistory: z
+            .strictObject({
+              todayStart: UtcInstantSchema,
+              yesterdayStart: UtcInstantSchema,
+            })
+            .optional(),
           weight: z.int().positive().max(1000),
         }),
       )
@@ -237,6 +243,20 @@ export const NextMealRankingRequestSchema = z
           code: 'custom',
           path: ['temporalRules', index],
           message: 'The next eating occasion must fall within the rule window.',
+        });
+      }
+      if (
+        rule.weightedHistory &&
+        (rule.timeBasis !== 'nutrition-day' ||
+          rule.weightedHistory.yesterdayStart >=
+            rule.weightedHistory.todayStart ||
+          Date.parse(rule.weightedHistory.todayStart) > requestedAt)
+      ) {
+        context.addIssue({
+          code: 'custom',
+          path: ['temporalRules', index, 'weightedHistory'],
+          message:
+            'Weighted history requires ordered current and preceding nutrition-day boundaries.',
         });
       }
     }
@@ -424,7 +444,17 @@ function historyForRule(
       observation.unit.code !== rule.unit.code
     )
       return null;
-    total = add(total, decimal(observation.amount));
+    const denominator =
+      !rule.weightedHistory ||
+      instant >= Date.parse(rule.weightedHistory.todayStart)
+        ? 1n
+        : instant >= Date.parse(rule.weightedHistory.yesterdayStart)
+          ? 2n
+          : 4n;
+    total = add(
+      total,
+      multiply(decimal(observation.amount), fraction(1n, denominator)),
+    );
   }
   return total;
 }

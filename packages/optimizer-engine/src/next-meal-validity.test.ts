@@ -93,8 +93,17 @@ describe('next-meal run validity', () => {
       ],
     };
     expect(nextMealValidUntilV1(request, policy)).toBe(
-      '2026-10-12T12:03:00.000Z',
+      '2026-10-12T12:03:00.001Z',
     );
+    expect(
+      nextMealValidUntilV1(
+        {
+          ...request,
+          acceptedMeals: [{ consumedAt: '2026-10-11T12:00:00.000Z' }],
+        },
+        policy,
+      ),
+    ).toBe('2026-10-12T12:00:00.001Z');
     expect(
       nextMealValidUntilV1({ ...request, acceptedMeals: [] }, policy),
     ).toBe('2026-10-12T12:15:00.000Z');

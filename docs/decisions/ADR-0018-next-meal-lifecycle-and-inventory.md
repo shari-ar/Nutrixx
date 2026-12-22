@@ -39,8 +39,8 @@ control cover longer work. The current recommendation covers one upcoming
 eating occasion. The engine may simulate later opportunities to measure the
 continuation enabled by each next choice, but it publishes no later meal as a
 proposal or commitment. The user can inspect the ordered list and choose any
-entry; choosing records a revisable next-meal intention. The user can also
-leave the list without choosing.
+entry; choosing records a revisable next-meal intention. The user can clear
+that intention and return to the current list without recording a meal.
 
 The action **Log as eaten** asks for the actual food or recipe, edible amount,
 and consumption time before creating a meal command in the authoritative
@@ -69,13 +69,23 @@ next-meal request; the ordinary mode uses the full active local catalog.
 Inventory is an availability assertion, while the consumption ledger remains
 the dietary fact. An inventory adjustment follows a separate user-confirmed
 action after preparation or consumption.
+The browser retains confirmed stock and its revision separately from each
+request. An optional expiration date includes that calendar day, ending at
+the next midnight in the browser's time zone at entry. Later requests ignore
+expired stock, and an active stock expiration invalidates a restricted result.
 
 Changes to the profile, restrictions, meal history, inventory, time-zone
 policy, food/recipe revisions, catalog release, or temporal science policy
-make a cached recommendation stale. The prior result stays available as
-history with its source context. A fresh local run supplies the current list.
+make a cached recommendation stale. A fresh local run replaces the displayed
+recommendation. The [replay artifact](../engines/planning-replay.md) retains
+the decision evidence for audit.
 The user-facing flow uses in-app status; scheduled notifications retain their
 separate future consent boundary.
+
+The [Planning workspace](https://github.com/shari-ar/Nutrixx/blob/main/apps/web/components/planning-workspace.tsx)
+opens the most recent valid local recommendation or starts a new run when
+needed. Its meal confirmation uses the browser's local time and sends the
+chosen item, edible amount, and consumption instant to the ledger.
 
 ## Consequences
 

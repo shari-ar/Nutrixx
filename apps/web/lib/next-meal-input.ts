@@ -11,16 +11,42 @@ import {
   type NextMealTemporalPolicyReleaseV1,
 } from '@nutrixx/optimizer-engine';
 
+import { planningExclusions } from './next-meal-restrictions';
+
 import type { BrowserNutritionSnapshotV1 } from './browser-nutrition-state';
 import type { FoodChoice } from './browser-stage-two';
 import type { NextMealCatalogSnapshot } from './next-meal-catalog';
+import type { StartingProfileV1 } from '@nutrixx/user-context';
 
 export const NEXT_MEAL_DAILY_BASELINE_POLICY_VERSION_V1 =
-  'free-next-meal-daily-baseline-v1' as const;
+  'free-next-meal-rolling-24h-baseline-v1' as const;
+
+const ROLLING_BASELINE_HORIZON_CITATION = {
+  authority: 'Nutrixx',
+  title: 'Nutrient-specific historical context for the next meal',
+  edition: NEXT_MEAL_DAILY_BASELINE_POLICY_VERSION_V1,
+  url: 'https://github.com/shari-ar/Nutrixx/blob/main/docs/decisions/ADR-0016-history-aware-next-meal-constraints.md#interim-24-hour-lookback',
+  relevantSection: 'Interim 24-hour lookback',
+} as const;
 
 export interface DeclaredInventoryItemV1 {
   readonly choice: FoodChoice;
   readonly edibleGrams: string;
+  readonly expiryDate?: string;
+  readonly expiresAt?: string;
+}
+
+export interface ConfirmedInventoryV1 {
+  readonly revision: number;
+  readonly items: readonly DeclaredInventoryItemV1[];
+}
+
+export function inventoryExpiryAfterLocalDate(date: string): string {
+  const end = new Date(`${date}T00:00:00`);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !Number.isFinite(end.getTime()))
+    throw new TypeError('Enter a valid expiration date.');
+  end.setDate(end.getDate() + 1);
+  return end.toISOString();
 }
 
 export type NextMealInputResultV1 =
@@ -37,9 +63,12 @@ interface Context {
   readonly nutrition: BrowserNutritionSnapshotV1;
   readonly foodRestrictions: readonly string[];
   readonly inventory: readonly DeclaredInventoryItemV1[] | null;
+  readonly inventoryRevision?: number;
   readonly now: string;
   readonly trackingStartedAt: string;
   readonly temporalPolicy?: NextMealTemporalPolicyReleaseV1;
+  readonly historyMode?: NonNullable<StartingProfileV1['planningHistory']>;
+  readonly useProvisionalLimits?: boolean;
 }
 
 function sourceKey(reference: FoodChoice['reference']): string {
@@ -76,27 +105,36 @@ function populationKey(target: ReadyTarget): string {
 
 function dailyBaselinePolicy(
   targets: readonly NutrientState[],
+  historyMode: Context['historyMode'],
 ): NextMealTemporalPolicyReleaseV1 {
+  const version =
+    historyMode === 'today'
+      ? 'free-next-meal-today-baseline-v1'
+      : historyMode === 'weighted-three-days'
+        ? 'free-next-meal-weighted-three-days-v1'
+        : NEXT_MEAL_DAILY_BASELINE_POLICY_VERSION_V1;
   const ready = targets.flatMap((item) =>
     item.target.status === 'READY' ? [item.target] : [],
   );
   return NextMealTemporalPolicyReleaseV1Schema.parse({
     schemaVersion: 1,
-    releaseId: NEXT_MEAL_DAILY_BASELINE_POLICY_VERSION_V1,
-    policyVersion: NEXT_MEAL_DAILY_BASELINE_POLICY_VERSION_V1,
+    releaseId: version,
+    policyVersion: version,
     effectiveAt: ready.map((target) => target.rule.effectiveFrom).sort()[0],
     intakeCompletenessAssumption: 'user-logs-all-consumption',
     unrecordedIntakeTreatment: 'unknown-no-imputation',
     physiologicalStatusClaim: 'none',
     rules: ready.map((target) => {
       const rule = target.rule;
+      if (rule.value.kind !== 'point')
+        throw new TypeError('The rolling baseline requires a point target.');
       const citation = {
         ...rule.source,
         relevantSection: `Daily-average ${rule.type} reference`,
       };
       return {
         ruleId: rule.ruleId.toLowerCase(),
-        ruleVersion: NEXT_MEAL_DAILY_BASELINE_POLICY_VERSION_V1,
+        ruleVersion: version,
         nutrientId: rule.nutrientId,
         populationKey: populationKey(target),
         reference: {
@@ -107,14 +145,30 @@ function dailyBaselinePolicy(
         },
         unit: rule.unit,
         sourceScope: rule.sourceScope,
-        window: { basis: 'nutrition-day', periodCount: 1 },
-        aggregation: 'sum',
+        ...(historyMode === 'today'
+          ? {
+              window: { basis: 'nutrition-day', periodCount: 1 },
+              aggregation: 'sum',
+            }
+          : historyMode === 'weighted-three-days'
+            ? {
+                window: { basis: 'nutrition-day', periodCount: 3 },
+                aggregation: 'mean-per-nutrition-day',
+              }
+            : {
+                window: { basis: 'elapsed-time', durationHours: 24 },
+                elapsedWindowTargetAmount: rule.value.amount,
+                aggregation: 'sum',
+              }),
         minimumKnownMeals: 0,
         earlyHistoryTreatment: 'provisional-comparison',
-        horizonCitation: citation,
+        horizonCitation: {
+          ...ROLLING_BASELINE_HORIZON_CITATION,
+          edition: version,
+        },
         intendedUse: 'next-meal-dietary-planning',
         limitations:
-          'Current nutrition-day comparison; additional lookback requires a separately sourced temporal rule.',
+          'User-selected planning history uses the published daily target. Permanent nutrient-specific windows require review.',
       };
     }),
   });
@@ -151,21 +205,22 @@ function representedNutritionDays(context: Context, start: string): number {
   return count;
 }
 
-function multiplyDecimal(value: string, factor: number): string {
+function multiplyDecimal(value: string, factor: number, divisor = 1): string {
   const [whole = '0', fraction = ''] = value.split('.');
-  const scale = BigInt(`1${'0'.repeat(fraction.length)}`);
+  const scale = BigInt(`1${'0'.repeat(fraction.length)}`) * BigInt(divisor);
   const product = BigInt(`${whole}${fraction}`) * BigInt(factor);
   const integer = product / scale;
   const remainder = (product % scale)
     .toString()
-    .padStart(fraction.length, '0')
+    .padStart(scale.toString().length - 1, '0')
     .replace(/0+$/, '');
   return remainder ? `${integer}.${remainder}` : integer.toString();
 }
 
 /** Builds one frozen recommendation input from recorded meals and cited rules. */
 export function buildNextMealInputV1(context: Context): NextMealInputResultV1 {
-  if (context.foodRestrictions.length > 0)
+  const exclusions = planningExclusions(context.foodRestrictions);
+  if (exclusions === null)
     return {
       status: 'NEEDS_INPUT',
       reasonCodes: ['unverified-food-restrictions'],
@@ -216,7 +271,8 @@ export function buildNextMealInputV1(context: Context): NextMealInputResultV1 {
       reasonCodes: ['comparable-nutrient-evidence-required'],
     };
   const temporalPolicy = NextMealTemporalPolicyReleaseV1Schema.parse(
-    context.temporalPolicy ?? dailyBaselinePolicy(eligibleTargets),
+    context.temporalPolicy ??
+      dailyBaselinePolicy(eligibleTargets, context.historyMode),
   );
   if (Date.parse(temporalPolicy.effectiveAt) > Date.parse(context.now))
     return {
@@ -232,7 +288,9 @@ export function buildNextMealInputV1(context: Context): NextMealInputResultV1 {
   );
   const trackingStartedAt = context.nutrition.meals.reduce(
     (earliest, meal) =>
-      meal.state === 'recorded' && meal.occurredAt < earliest
+      meal.state === 'recorded' &&
+      meal.occurredAt < context.now &&
+      meal.occurredAt < earliest
         ? meal.occurredAt
         : earliest,
     context.trackingStartedAt,
@@ -310,6 +368,14 @@ export function buildNextMealInputV1(context: Context): NextMealInputResultV1 {
       status: 'NEEDS_INPUT',
       reasonCodes: ['comparable-nutrient-evidence-required'],
     };
+  const weightedHistory =
+    context.temporalPolicy === undefined &&
+    context.historyMode === 'weighted-three-days'
+      ? {
+          todayStart: day.period.startsAt,
+          yesterdayStart: previousPeriodStart(context, 2)!,
+        }
+      : undefined;
   const selectedKeys = new Set<string>();
   for (const { item } of selected) {
     const key = `${item.nutrientId}:${item.unit}`;
@@ -331,11 +397,12 @@ export function buildNextMealInputV1(context: Context): NextMealInputResultV1 {
       ? { mode: 'ALL_CATALOG' as const }
       : {
           mode: 'AVAILABLE_ONLY' as const,
-          revision: 1,
+          revision: context.inventoryRevision ?? 1,
           entries: context.inventory.map((item) => ({
             reference: item.choice.reference,
             edibleGrams: item.edibleGrams,
             preparationState: item.choice.preparationState,
+            ...(item.expiresAt ? { expiresAt: item.expiresAt } : {}),
           })),
         };
   const installedKeys = new Set(context.catalog.manifest.entryKeys);
@@ -350,12 +417,7 @@ export function buildNextMealInputV1(context: Context): NextMealInputResultV1 {
       requestedAt: context.now,
       manifest: context.catalog.manifest,
       entries: context.catalog.entries,
-      exclusions: {
-        foodIds: [],
-        recipeIds: [],
-        ingredientFoodIds: [],
-        allergenCodes: [],
-      },
+      exclusions,
       inventory,
       comparisonNutrients: selected.map(({ item }) => ({
         nutrientId: item.nutrientId,
@@ -364,9 +426,12 @@ export function buildNextMealInputV1(context: Context): NextMealInputResultV1 {
       hardLimits: day.nutrients.flatMap((item) => {
         const selected = item.upperLimit;
         return selected.status === 'READY' &&
-          selected.publicationStatus === 'reviewed' &&
+          (selected.publicationStatus === 'reviewed' ||
+            (context.useProvisionalLimits &&
+              selected.publicationStatus === 'provisional')) &&
           selected.rule.sourceScope === 'all-intake' &&
           selected.rule.value.kind === 'point' &&
+          selected.rule.unit.system === 'ucum' &&
           selected.rule.unit.code === item.unit
           ? [
               {
@@ -449,10 +514,16 @@ export function buildNextMealInputV1(context: Context): NextMealInputResultV1 {
             },
           },
           target: {
-            amount:
-              policyRule.aggregation === 'mean-per-nutrition-day'
-                ? multiplyDecimal(value.amount, representedDays)
-                : value.amount,
+            amount: weightedHistory
+              ? multiplyDecimal(
+                  value.amount,
+                  [100, 150, 175][representedDays - 1]!,
+                  100,
+                )
+              : (policyRule.elapsedWindowTargetAmount ??
+                (policyRule.aggregation === 'mean-per-nutrition-day'
+                  ? multiplyDecimal(value.amount, representedDays)
+                  : value.amount)),
             mode: 'minimum',
             referenceType: policyRule.reference.type,
             releaseId: target.releaseId,
@@ -464,6 +535,7 @@ export function buildNextMealInputV1(context: Context): NextMealInputResultV1 {
             },
           },
           forecastTargetPerDay: value.amount,
+          ...(weightedHistory ? { weightedHistory } : {}),
           weight: 1,
         };
       },

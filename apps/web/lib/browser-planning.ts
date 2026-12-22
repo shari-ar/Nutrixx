@@ -3,14 +3,25 @@ import { BrowserOnboardingStore } from './browser-onboarding';
 import { BrowserPlanningStore as InProcessPlanningStore } from './browser-planning-core';
 import { BrowserStageTwoStore } from './browser-stage-two';
 import {
+  completeNextMealOutcome,
+  initialNextMealCheckpoint,
+  type NextMealOutcomeCheckpointV1,
+  type NextMealOutcomeV1,
+} from './next-meal-outcome';
+import {
   prepareNextMealInWorker,
   type NextMealPreparationProgressV1,
 } from './next-meal-preparation-client';
 
-import type { NextMealIntentionV1 } from './browser-planning-core';
-import type { SaveMealInput } from './browser-stage-two';
+import type {
+  LogNextMealInput,
+  NextMealIntentionV1,
+} from './browser-planning-core';
 import type { NextMealDisplaySnapshotV1 } from './next-meal-display-cache';
-import type { DeclaredInventoryItemV1 } from './next-meal-input';
+import type {
+  ConfirmedInventoryV1,
+  DeclaredInventoryItemV1,
+} from './next-meal-input';
 import type {
   NextMealCandidateExplanationV1,
   PlanningCalibrationReportV1,
@@ -59,8 +70,8 @@ export class BrowserPlanningStore {
     readonly release: () => void;
   } {
     const controller = new AbortController();
-    const abort = () => controller.abort();
-    if (signal?.aborted) controller.abort();
+    const abort = () => controller.abort(signal?.reason);
+    if (signal?.aborted) abort();
     else signal?.addEventListener('abort', abort, { once: true });
     this.workerControllers.add(controller);
     return {
@@ -82,26 +93,47 @@ export class BrowserPlanningStore {
   public async createRecommendation(
     options: {
       readonly inventory: readonly DeclaredInventoryItemV1[] | null;
+      readonly inventoryRevision?: number;
     },
     onProgress?: (progress: NextMealPreparationProgressV1) => void,
     signal?: AbortSignal,
-  ): Promise<
-    Awaited<ReturnType<InProcessPlanningStore['createRecommendation']>>
-  > {
-    if (!this.runOffThread) return this.core.createRecommendation(options);
-    this.recommendationController?.abort();
+  ): Promise<NextMealOutcomeV1> {
+    const attempt = {
+      requestId: crypto.randomUUID(),
+      runId: crypto.randomUUID(),
+    };
+    let checkpoint: NextMealOutcomeCheckpointV1 = initialNextMealCheckpoint;
+    this.recommendationController?.abort('superseded');
     this.loadController?.abort();
     const operation = this.startWorkerOperation(signal);
     const { controller } = operation;
     this.recommendationController = controller;
     try {
+      controller.signal.throwIfAborted();
+      if (!this.runOffThread)
+        return await this.core.createRecommendation({
+          ...options,
+          attempt,
+          onCheckpoint: (value) => {
+            checkpoint = value;
+          },
+        });
       const profile = await this.browserOnboarding.load();
-      if (!profile) throw new TypeError('Complete the starting profile first.');
+      controller.signal.throwIfAborted();
+      if (!profile)
+        return completeNextMealOutcome(attempt, checkpoint, {
+          status: 'NEEDS_INPUT',
+          reasonCodes: ['starting-profile-required'],
+        });
       const completed = await prepareNextMealInWorker(
         {
           kind: 'LOCAL_RECOMMENDATION',
+          attempt,
           profile,
           inventory: options.inventory,
+          ...(options.inventoryRevision === undefined
+            ? {}
+            : { inventoryRevision: options.inventoryRevision }),
         },
         onProgress,
         controller.signal,
@@ -109,6 +141,22 @@ export class BrowserPlanningStore {
       if (completed.status !== 'RECOMMENDATION')
         throw new TypeError('Local recommendation could not complete.');
       return completed.result;
+    } catch {
+      return completeNextMealOutcome(
+        attempt,
+        checkpoint,
+        controller.signal.aborted
+          ? {
+              status: 'CANCELLED',
+              reasonCodes: [
+                controller.signal.reason === 'superseded' ||
+                controller.signal.reason === 'cancelled-by-user'
+                  ? controller.signal.reason
+                  : 'cancelled-by-application',
+              ],
+            }
+          : { status: 'ERROR', reasonCodes: ['preparation-error'] },
+      );
     } finally {
       operation.release();
       if (this.recommendationController === controller)
@@ -239,12 +287,21 @@ export class BrowserPlanningStore {
     return (await this.selectForDisplay(runId, candidateKey)).intentionId;
   }
 
-  public logAsEaten(options: {
-    readonly intentionId: string;
-    readonly mealType: SaveMealInput['mealType'];
-    readonly occurredAt: string;
-    readonly edibleGrams: string;
-  }): Promise<string> {
+  public clearIntention(intentionId: string): Promise<void> {
+    return this.core.clearIntention(intentionId);
+  }
+
+  public loadInventory(): Promise<ConfirmedInventoryV1> {
+    return this.core.loadInventory();
+  }
+
+  public confirmInventory(
+    draft: ConfirmedInventoryV1,
+  ): Promise<ConfirmedInventoryV1> {
+    return this.core.confirmInventory(draft);
+  }
+
+  public logAsEaten(options: LogNextMealInput): Promise<string> {
     return this.core.logAsEaten(options);
   }
 }

@@ -22,7 +22,8 @@ export function nextMealValidUntilV1(
     readonly candidates: Pick<
       NextMealRankingRequest['candidates'],
       'requestedAt'
-    >;
+    > &
+      Partial<Pick<NextMealRankingRequest['candidates'], 'inventory'>>;
     readonly temporalRules: readonly TimedRule[];
     readonly acceptedMeals: readonly Pick<
       NextMealRankingRequest['acceptedMeals'][number],
@@ -33,6 +34,13 @@ export function nextMealValidUntilV1(
 ): string {
   const requestedAt = Date.parse(request.candidates.requestedAt);
   let validUntil = requestedAt + NEXT_MEAL_MAX_AGE_MINUTES_V1 * 60_000;
+  if (request.candidates.inventory?.mode === 'AVAILABLE_ONLY') {
+    for (const { expiresAt } of request.candidates.inventory.entries) {
+      if (!expiresAt) continue;
+      const expiry = Date.parse(expiresAt);
+      if (expiry > requestedAt) validUntil = Math.min(validUntil, expiry);
+    }
+  }
   const policyRules = new Map(policy.rules.map((rule) => [rule.ruleId, rule]));
 
   for (const rule of request.temporalRules) {
@@ -56,7 +64,7 @@ export function nextMealValidUntilV1(
         consumedAt >= Date.parse(rule.windowStartInclusive) &&
         consumedAt < requestedAt
       ) {
-        const leavesWindowAt = consumedAt + duration;
+        const leavesWindowAt = consumedAt + duration + 1;
         if (leavesWindowAt > requestedAt)
           validUntil = Math.min(validUntil, leavesWindowAt);
       }

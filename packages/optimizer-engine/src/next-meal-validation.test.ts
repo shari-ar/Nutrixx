@@ -415,6 +415,54 @@ describe('independent next-meal review', () => {
     }
   });
 
+  it.each([
+    ['99.9', 'prepared', undefined, 1],
+    ['100', 'raw', undefined, 0],
+    ['100', 'prepared', '2026-10-12T10:00:00.000Z', 0],
+    ['100', 'prepared', '2026-10-12T10:00:00.001Z', 2],
+  ] as const)(
+    'checks direct food and recipe stock: %s g, %s, expiry %s',
+    (edibleGrams, preparationState, expiresAt, rankedCount) => {
+      const ingredient = food(1, '5');
+      const recipe: NextMealCandidateSource = {
+        ...food(3, '10'),
+        reference: { kind: 'recipe', recipeId: id(3), recipeVersion: 1 },
+        recipe: {
+          yieldEdibleGrams: '200',
+          ingredients: [
+            {
+              reference: ingredient.reference,
+              edibleGramsForYield: '100',
+              preparationState: 'prepared',
+            },
+          ],
+        },
+      };
+      const base = request([ingredient, recipe]);
+      const input = {
+        ...base,
+        candidates: {
+          ...base.candidates,
+          inventory: {
+            mode: 'AVAILABLE_ONLY',
+            revision: 2,
+            entries: [
+              {
+                reference: ingredient.reference,
+                preparationState,
+                edibleGrams,
+                ...(expiresAt ? { expiresAt } : {}),
+              },
+            ],
+          },
+        },
+      };
+      const result = rankNextMealCandidatesV1(input);
+      expect(result.ranked).toHaveLength(rankedCount);
+      expect(reviewNextMealRankingV1(input, result).status).toBe('APPROVED');
+    },
+  );
+
   it('rejects incomplete manifests and malformed result shapes', () => {
     const input = request([food(1, '20')]);
     const ranking = rankNextMealCandidatesV1(input);

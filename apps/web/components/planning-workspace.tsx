@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { FoodPicker } from '@/components/food-picker';
 import {
@@ -10,11 +10,24 @@ import {
 } from '@/components/next-meal-explanation';
 import { PaginationControls } from '@/components/pagination-controls';
 import {
+  planningInputMessages,
+  planningRankingFailure,
+  planningRecoveryLinks,
+  type PlanningGuidance,
+  type PlanningRecoveryLink,
+} from '@/components/planning-guidance';
+import {
   BrowserPlanningStore,
   type LocalPlanningSnapshotV1,
 } from '@/lib/browser-planning';
-import { BrowserStageTwoStore } from '@/lib/browser-stage-two';
-import type { DeclaredInventoryItemV1 } from '@/lib/next-meal-input';
+import { BrowserStageTwoStore, type FoodChoice } from '@/lib/browser-stage-two';
+import {
+  inventoryExpiryAfterLocalDate,
+  type ConfirmedInventoryV1,
+  type DeclaredInventoryItemV1,
+} from '@/lib/next-meal-input';
+import type { NextMealOutcomeV1 } from '@/lib/next-meal-outcome';
+import type { NextMealPreparationProgressV1 } from '@/lib/next-meal-preparation-client';
 
 import type {
   NextMealCandidateExplanationV1,
@@ -23,53 +36,71 @@ import type {
 
 const PAGE_SIZE = 30;
 
+function localTimeNow(): string {
+  const now = new Date();
+  return new Date(now.getTime() - now.getTimezoneOffset() * 60_000)
+    .toISOString()
+    .slice(0, 19);
+}
+
 function explanationLabel(explanation: NextMealCandidateExplanationV1): string {
   return explanation.reasonCodes.join(', ').replaceAll('-', ' ');
 }
 
-function inputGuidance(reasonCodes: readonly string[]): string {
-  const guidance: Record<string, string> = {
-    'nutrition-market-required':
-      'Choose your nutrition reference region before requesting a recommendation.',
-    'local-catalog-required':
-      'Install the offline food catalog from the dashboard first.',
-    'unverified-food-restrictions':
-      'Your food restrictions require verified ingredient and allergen evidence before a safe ranking can be shown.',
-    'travel-day-reference-unavailable':
-      'Review the pending travel-day nutrition reference before ranking.',
-    'comparable-nutrient-evidence-required':
-      'The recorded meals or local catalog lack enough comparable nutrient evidence for a ranked recommendation.',
-    'inventory-source-changed':
-      'An available ingredient changed. Select it again from the current catalog.',
-    'inventory-insufficient':
-      'The declared inventory cannot produce a feasible next meal. Update the available ingredients or search the full catalog.',
-    'edible-portion-unresolved':
-      'Preparation or edible-portion evidence must be resolved before these foods can be ranked.',
-    'candidate-corpus-empty':
-      'Install an eligible offline food catalog before requesting a recommendation.',
-    'continuation-search-infeasible':
-      'The current facts leave no validated continuation path. Review the recorded intake, inventory, and restrictions.',
-  };
-  return reasonCodes
-    .map((code) => guidance[code] ?? code.replaceAll('-', ' '))
-    .join(' ');
+class PlanningReadFailure extends Error {
+  constructor(
+    readonly guidance: PlanningGuidance,
+    cause: unknown,
+  ) {
+    super(guidance.text, { cause });
+  }
 }
 
-function inputDestination(
-  reasonCodes: readonly string[],
-): 'nutrition' | 'dashboard' | null {
-  if (
-    reasonCodes.includes('local-catalog-required') ||
-    reasonCodes.includes('candidate-corpus-empty')
-  )
-    return 'dashboard';
-  return reasonCodes.some(
-    (code) =>
-      code === 'nutrition-market-required' ||
-      code === 'travel-day-reference-unavailable',
-  )
-    ? 'nutrition'
-    : null;
+async function readPlanningData<T>(
+  read: () => Promise<T>,
+  failureText: string,
+): Promise<T> {
+  try {
+    return await read();
+  } catch (failure) {
+    if (failure instanceof Error && failure.name === 'AbortError')
+      throw failure;
+    throw new PlanningReadFailure(
+      { text: failureText, links: ['storage'] },
+      failure,
+    );
+  }
+}
+
+function storedRecommendation(
+  planning: BrowserPlanningStore,
+  signal?: AbortSignal,
+) {
+  return readPlanningData(
+    () => planning.load(signal),
+    'Planning could not open the saved recommendation. Review Storage Settings, then try again.',
+  );
+}
+
+function RecoveryLinks({
+  links,
+}: {
+  readonly links?: readonly PlanningRecoveryLink[];
+}) {
+  if (!links?.length) return null;
+  return (
+    <span className="mt-2 flex flex-wrap gap-x-4 gap-y-1">
+      {links.map((key) => (
+        <Link
+          className="underline"
+          href={planningRecoveryLinks[key].href}
+          key={key}
+        >
+          {planningRecoveryLinks[key].label}
+        </Link>
+      ))}
+    </span>
+  );
 }
 
 function percent(
@@ -109,51 +140,39 @@ export function PlanningWorkspace() {
   const [calibration, setCalibration] =
     useState<PlanningCalibrationReportV1 | null>(null);
   const [inventoryOnly, setInventoryOnly] = useState(false);
-  const [inventory, setInventory] = useState<DeclaredInventoryItemV1[]>([]);
+  const [inventory, setInventory] = useState<
+    readonly DeclaredInventoryItemV1[]
+  >([]);
+  const [confirmedInventory, setConfirmedInventory] =
+    useState<ConfirmedInventoryV1>({ revision: 0, items: [] });
+  const [showInventory, setShowInventory] = useState(false);
   const [pagination, setPagination] = useState<{
     readonly runId: string | null;
     readonly ranked: number;
     readonly unranked: number;
   }>({ runId: null, ranked: 0, unranked: 0 });
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<string | PlanningGuidance | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [outcomeMessages, setOutcomeMessages] = useState<
+    readonly PlanningGuidance[]
+  >([]);
+  const [partial, setPartial] = useState<Extract<
+    NextMealOutcomeV1,
+    { status: 'PARTIAL' }
+  > | null>(null);
   const [planningProgress, setPlanningProgress] = useState<string | null>(null);
-  const [inputLink, setInputLink] = useState<'nutrition' | 'dashboard' | null>(
-    null,
-  );
+  const [publishing, setPublishing] = useState(false);
+
   const [mealType, setMealType] = useState<
     'breakfast' | 'lunch' | 'dinner' | 'snack' | 'other'
   >('other');
-  const [actualGrams, setActualGrams] = useState('');
+  const [actualGrams, setActualGrams] = useState<string | null>(null);
+  const [actualChoice, setActualChoice] = useState<FoodChoice | null>(null);
+  const [actualTime, setActualTime] = useState('');
+  const [changingFood, setChangingFood] = useState(false);
+  const [recordedMealId, setRecordedMealId] = useState<string | null>(null);
   const activeOperation = useRef<AbortController | null>(null);
-
-  useEffect(() => {
-    let active = true;
-    void planning
-      .load()
-      .then((value) => {
-        if (active) setSnapshot(value);
-      })
-      .catch(() => {
-        if (active)
-          setError(
-            'The saved recommendation could not be opened. Review Storage Settings.',
-          );
-      });
-    void planning
-      .loadCalibrationReport()
-      .then((report) => {
-        if (active) setCalibration(report);
-      })
-      .catch(() => undefined);
-    return () => {
-      active = false;
-      activeOperation.current?.abort();
-      activeOperation.current = null;
-      planning.cancelActiveWorkers();
-    };
-  }, [planning]);
 
   useEffect(() => {
     const validUntil = snapshot?.run?.validUntil;
@@ -172,15 +191,25 @@ export function PlanningWorkspace() {
 
   useEffect(() => {
     const refresh = () => {
-      if (document.visibilityState === 'visible')
-        void Promise.all([planning.load(), planning.loadCalibrationReport()])
-          .then(([value, report]) => {
-            setSnapshot(value);
-            setCalibration(report);
-          })
-          .catch(() => {
-            setError('The saved recommendation could not be opened.');
-          });
+      if (activeOperation.current || document.visibilityState !== 'visible')
+        return;
+      void storedRecommendation(planning)
+        .then((value) => {
+          if (!activeOperation.current) setSnapshot(value);
+        })
+        .catch((failure: unknown) => {
+          if (
+            !activeOperation.current &&
+            failure instanceof PlanningReadFailure
+          )
+            setError(failure.guidance);
+        });
+      void planning
+        .loadCalibrationReport()
+        .then((report) => {
+          if (!activeOperation.current) setCalibration(report);
+        })
+        .catch(() => undefined);
     };
     window.addEventListener('focus', refresh);
     document.addEventListener('visibilitychange', refresh);
@@ -192,26 +221,19 @@ export function PlanningWorkspace() {
 
   async function perform(
     action: (signal: AbortSignal) => Promise<void>,
-    refreshSnapshot = true,
+    fallback?: PlanningGuidance,
   ): Promise<void> {
     activeOperation.current?.abort();
     const controller = new AbortController();
     activeOperation.current = controller;
     setBusy(true);
+    setPublishing(false);
     setError(null);
     setNotice(null);
-    setInputLink(null);
+    setOutcomeMessages([]);
+    setPartial(null);
     try {
       await action(controller.signal);
-      controller.signal.throwIfAborted();
-      if (refreshSnapshot) {
-        const [value, report] = await Promise.all([
-          planning.load(controller.signal),
-          planning.loadCalibrationReport(controller.signal),
-        ]);
-        setSnapshot(value);
-        setCalibration(report);
-      }
     } catch (failure) {
       if (failure instanceof Error && failure.name === 'AbortError') {
         setPlanningProgress('Operation canceled.');
@@ -219,25 +241,158 @@ export function PlanningWorkspace() {
       }
       setPlanningProgress(null);
       setError(
-        failure instanceof Error
-          ? failure.message
-          : 'Local planning is unavailable.',
+        failure instanceof PlanningReadFailure
+          ? failure.guidance
+          : (fallback ??
+              (failure instanceof Error
+                ? failure.message
+                : 'Local planning is unavailable.')),
       );
     } finally {
       if (activeOperation.current === controller) {
         activeOperation.current = null;
         setBusy(false);
+        setPublishing(false);
       }
     }
   }
 
   function cancelActiveOperation(): void {
-    activeOperation.current?.abort();
+    activeOperation.current?.abort('cancelled-by-user');
     planning.cancelActiveWorkers();
     setPlanningProgress('Canceling the active operation…');
   }
 
-  const run = snapshot?.run;
+  const presentOutcome = useCallback(function presentOutcome(
+    result: NextMealOutcomeV1,
+  ): void {
+    const coverage =
+      result.total === null || result.total === undefined
+        ? 'The search stopped before catalog coverage was known.'
+        : `Last reported progress: ${result.processed} of ${result.total} catalog entries processed.`;
+    switch (result.status) {
+      case 'READY':
+        setPlanningProgress('Ranking ready. Review the ordered foods below.');
+        break;
+      case 'NEEDS_INPUT':
+      case 'INFEASIBLE':
+        setOutcomeMessages(planningInputMessages(result));
+        setPlanningProgress(
+          result.status === 'INFEASIBLE'
+            ? 'None of the evaluated options meet the active constraints.'
+            : 'Planning does not have enough information to give a recommendation.',
+        );
+        break;
+      case 'PARTIAL':
+        setSnapshot(null);
+        setPartial(result);
+        setPlanningProgress(null);
+        break;
+      case 'SEARCH_LIMIT':
+        setPlanningProgress(
+          `The search reached its time limit before it could publish a recommendation. ${coverage} Select Find my next meal to try again.`,
+        );
+        break;
+      case 'OUT_OF_SCOPE':
+        setOutcomeMessages(planningInputMessages(result));
+        setPlanningProgress(
+          'Planning could not recommend a meal for this profile.',
+        );
+        break;
+      case 'CANCELLED':
+        setPlanningProgress(
+          `${result.reasonCodes.includes('cancelled-by-application') ? 'The app stopped the search.' : 'Operation canceled.'} ${coverage} Select Find my next meal to start a new search.`,
+        );
+        break;
+      case 'ERROR':
+        setError(planningRankingFailure(result.reasonCodes));
+        setPlanningProgress(null);
+        break;
+    }
+  }, []);
+
+  const reportPlanningProgress = useCallback(function reportPlanningProgress(
+    progress: NextMealPreparationProgressV1,
+  ): void {
+    setPublishing(progress.stage === 'publishing-recommendation');
+    setPlanningProgress(progress.message);
+  }, []);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    const { signal } = controller;
+    activeOperation.current = controller;
+    void Promise.resolve()
+      .then(async () => {
+        if (signal.aborted) return;
+        setBusy(true);
+        setPlanningProgress('Checking for a current recommendation…');
+        const [saved, stock] = await Promise.all([
+          storedRecommendation(planning, signal),
+          readPlanningData(
+            () => planning.loadInventory(),
+            'Planning could not read your saved inventory. Review Storage Settings, then reload Planning.',
+          ),
+        ]);
+        if (signal.aborted) return;
+        setConfirmedInventory(stock);
+        setInventory(stock.items);
+        const restricted =
+          saved.run?.inventoryOnly === true && stock.revision > 0;
+        setInventoryOnly(restricted);
+        setSnapshot(saved);
+        if (saved.fresh && saved.run && !saved.loggedMealId) {
+          setPlanningProgress(null);
+        } else {
+          setPlanningProgress('Starting the local ranking worker…');
+          const result = await planning.createRecommendation(
+            restricted
+              ? { inventory: stock.items, inventoryRevision: stock.revision }
+              : { inventory: null },
+            reportPlanningProgress,
+            signal,
+          );
+          if (signal.aborted && activeOperation.current !== controller) return;
+          if (result.status === 'READY')
+            setSnapshot(await storedRecommendation(planning, signal));
+          presentOutcome(result);
+        }
+      })
+      .catch((failure: unknown) => {
+        if (activeOperation.current !== controller) return;
+        if (signal.aborted) {
+          setPlanningProgress('Operation canceled.');
+        } else {
+          setPlanningProgress(null);
+          setError(
+            failure instanceof PlanningReadFailure
+              ? failure.guidance
+              : planningRankingFailure(),
+          );
+        }
+      })
+      .finally(() => {
+        if (activeOperation.current !== controller) return;
+        activeOperation.current = null;
+        setBusy(false);
+        setPublishing(false);
+        if (!signal.aborted)
+          void planning
+            .loadCalibrationReport(signal)
+            .then((report) => {
+              if (!signal.aborted) setCalibration(report);
+            })
+            .catch(() => undefined);
+      });
+    return () => {
+      controller.abort();
+      activeOperation.current?.abort();
+      activeOperation.current = null;
+      planning.cancelActiveWorkers();
+    };
+  }, [planning, presentOutcome, reportPlanningProgress]);
+
+  const run = snapshot?.fresh && !snapshot.loggedMealId ? snapshot.run : null;
   const ranked = run?.result.ranked ?? [];
   const explanations = new Map(
     run?.explanations.map((item) => [item.candidateKey, item]) ?? [],
@@ -267,7 +422,26 @@ export function PlanningWorkspace() {
   const selected = ranked.find(
     (row) => row.candidateKey === snapshot?.intention?.candidateKey,
   );
+  const selectedExplanation = selected
+    ? explanations.get(selected.candidateKey)
+    : undefined;
+  const confirmedGrams = actualGrams ?? selectedExplanation?.edibleGrams ?? '';
+
+  function resetActualMeal(): void {
+    setActualGrams(null);
+    setActualChoice(null);
+    setActualTime('');
+    setChangingFood(false);
+    setMealType('other');
+  }
   const activeCalibration = calibration?.cohorts.at(-1) ?? null;
+  const inventoryEdited = inventory !== confirmedInventory.items;
+  const inventoryRequest = inventoryOnly
+    ? {
+        inventory: confirmedInventory.items,
+        inventoryRevision: confirmedInventory.revision,
+      }
+    : { inventory: null };
 
   function changePage(kind: 'ranked' | 'unranked', pageIndex: number): void {
     setPagination((current) => {
@@ -292,17 +466,29 @@ export function PlanningWorkspace() {
         <label className="mt-5 flex items-center gap-3 text-sm">
           <input
             checked={inventoryOnly}
-            onChange={(event) => setInventoryOnly(event.target.checked)}
+            disabled={busy}
+            onChange={(event) => {
+              setInventoryOnly(event.target.checked);
+              setSnapshot(null);
+            }}
             type="checkbox"
           />
           Use only ingredients I have available
         </label>
-        {inventoryOnly ? (
+        <button
+          className="mt-3 text-sm underline"
+          type="button"
+          onClick={() => setShowInventory((current) => !current)}
+        >
+          {showInventory ? 'Hide inventory editor' : 'Edit personal inventory'}
+        </button>
+        {inventoryOnly || showInventory ? (
           <div className="mt-5 space-y-4">
             <FoodPicker
               includeRecipes
               label="Add a food or ingredient you have"
               onSelect={(choice) =>
+                !busy &&
                 setInventory((current) =>
                   current.some((item) => item.choice.key === choice.key)
                     ? current
@@ -326,6 +512,7 @@ export function PlanningWorkspace() {
                     <input
                       className="ml-2 w-28 rounded-lg border border-separator bg-background px-2 py-1"
                       inputMode="decimal"
+                      disabled={busy}
                       value={item.edibleGrams}
                       onChange={(event) =>
                         setInventory((current) =>
@@ -338,9 +525,41 @@ export function PlanningWorkspace() {
                       }
                     />
                   </label>
+                  <label className="text-sm">
+                    Expiration date (optional)
+                    <input
+                      className="ml-2 rounded-lg border border-separator bg-background px-2 py-1"
+                      type="date"
+                      disabled={busy}
+                      value={item.expiryDate ?? ''}
+                      onChange={(event) => {
+                        const expiryDate = event.target.value;
+                        setInventory((current) =>
+                          current.map((entry) => {
+                            if (entry.choice.key !== item.choice.key)
+                              return entry;
+                            const {
+                              expiryDate: _oldDate,
+                              expiresAt: _oldExpiry,
+                              ...rest
+                            } = entry;
+                            return expiryDate
+                              ? {
+                                  ...rest,
+                                  expiryDate,
+                                  expiresAt:
+                                    inventoryExpiryAfterLocalDate(expiryDate),
+                                }
+                              : rest;
+                          }),
+                        );
+                      }}
+                    />
+                  </label>
                   <button
                     className="text-sm text-muted underline"
                     type="button"
+                    disabled={busy}
                     onClick={() =>
                       setInventory((current) =>
                         current.filter(
@@ -354,37 +573,89 @@ export function PlanningWorkspace() {
                 </li>
               ))}
             </ul>
+            <p className="text-xs text-muted">
+              Stock is available through the expiration date. Update quantities
+              here after preparation or eating, then confirm to save. Recording
+              a meal leaves inventory unchanged.
+            </p>
+            {inventoryEdited ? (
+              <div className="flex flex-wrap gap-4">
+                <button
+                  type="button"
+                  className="rounded-xl border border-separator px-4 py-2 text-sm"
+                  disabled={busy}
+                  onClick={() => {
+                    perform(async () => {
+                      const saved = await planning.confirmInventory({
+                        ...confirmedInventory,
+                        items: inventory,
+                      });
+                      setConfirmedInventory(saved);
+                      setInventory(saved.items);
+                      setSnapshot(null);
+                      setNotice(
+                        'Inventory confirmed. Find your next meal to use the updated stock.',
+                      );
+                    }).catch(() =>
+                      setError('Inventory could not be confirmed.'),
+                    );
+                  }}
+                >
+                  Confirm inventory changes
+                </button>
+                <button
+                  type="button"
+                  className="text-sm underline"
+                  disabled={busy}
+                  onClick={() => setInventory(confirmedInventory.items)}
+                >
+                  Discard inventory changes
+                </button>
+              </div>
+            ) : null}
           </div>
         ) : null}
         <button
           className="mt-6 rounded-xl bg-accent px-5 py-3 font-semibold text-accent-foreground disabled:opacity-50"
-          disabled={busy || (inventoryOnly && inventory.length === 0)}
+          disabled={
+            busy ||
+            (inventoryOnly &&
+              (inventoryEdited || confirmedInventory.revision === 0))
+          }
           type="button"
           onClick={() => {
             setPlanningProgress('Starting the local ranking worker…');
             perform(async (signal) => {
               const result = await planning.createRecommendation(
-                { inventory: inventoryOnly ? inventory : null },
-                (progress) => setPlanningProgress(progress.message),
+                inventoryRequest,
+                reportPlanningProgress,
                 signal,
               );
-              if (result.status !== 'READY') {
-                setNotice(inputGuidance(result.reasonCodes));
-                setInputLink(inputDestination(result.reasonCodes));
-              }
-              setPlanningProgress(
+              if (signal.aborted && activeOperation.current?.signal !== signal)
+                return;
+              setSnapshot(
                 result.status === 'READY'
-                  ? 'Ranking ready. Review the ordered foods below.'
-                  : result.status === 'INFEASIBLE'
-                    ? 'No feasible next meal exists under the current hard constraints.'
-                    : 'More information is needed before ranking can continue.',
+                  ? await storedRecommendation(planning, signal)
+                  : null,
               );
+              resetActualMeal();
+              presentOutcome(result);
               setPagination({ runId: null, ranked: 0, unranked: 0 });
-            }).catch(() => setError('Local planning is unavailable.'));
+            }, planningRankingFailure()).catch(() =>
+              setError(planningRankingFailure()),
+            );
           }}
         >
           {busy ? 'Ranking the local catalog…' : 'Find my next meal'}
         </button>
+        {inventoryOnly &&
+        (inventoryEdited || confirmedInventory.revision === 0) ? (
+          <p className="mt-3 text-sm text-muted" role="status">
+            {inventoryEdited
+              ? 'Confirm your inventory changes before searching, or turn off the inventory filter.'
+              : 'Add and confirm stock before searching with the inventory filter, or turn off the filter.'}
+          </p>
+        ) : null}
         <p className="mt-3 text-xs text-muted">
           Nutrixx assumes you have logged everything consumed. A short or
           incomplete history makes the general-wellness estimate less reliable;
@@ -398,23 +669,35 @@ export function PlanningWorkspace() {
           className="rounded-xl border border-danger/30 p-4 text-danger"
           role="alert"
         >
-          {error}
+          {typeof error === 'string' ? error : error.text}
+          {typeof error === 'string' ? null : (
+            <RecoveryLinks links={error.links ?? []} />
+          )}
         </p>
       ) : null}
       {notice ? (
         <p className="rounded-xl border border-separator p-4" role="status">
-          {notice}{' '}
-          {inputLink ? (
-            <Link className="underline" href={`/${inputLink}`}>
-              Open {inputLink === 'nutrition' ? 'Nutrition' : 'Dashboard'}
-            </Link>
-          ) : null}
+          {notice}
         </p>
+      ) : null}
+      {outcomeMessages.length > 0 ? (
+        <div className="rounded-xl border border-separator p-4" role="status">
+          <ul aria-label="Why no meal was recommended" className="space-y-2">
+            {outcomeMessages.map((message) => (
+              <li key={message.text}>{message.text}</li>
+            ))}
+          </ul>
+          <RecoveryLinks
+            links={Array.from(
+              new Set(outcomeMessages.flatMap(({ links }) => links ?? [])),
+            )}
+          />
+        </div>
       ) : null}
       {planningProgress ? (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-accent/30 bg-accent/10 p-4 text-sm">
           <p role="status">{planningProgress}</p>
-          {busy ? (
+          {busy && !publishing ? (
             <button
               className="rounded-lg border border-separator px-3 py-1.5 font-semibold"
               onClick={cancelActiveOperation}
@@ -426,6 +709,35 @@ export function PlanningWorkspace() {
         </div>
       ) : null}
 
+      {partial ? (
+        <section className="rounded-[2rem] border border-separator bg-surface p-6">
+          <h2 className="text-xl font-semibold">Partial catalog ranking</h2>
+          <p>
+            {partial.reasonCodes.includes('catalog-parts-missing')
+              ? 'Some installed catalog parts are missing.'
+              : 'The search reached its time limit.'}{' '}
+            {partial.processed} of {partial.total} entries were independently
+            reviewed for this preview. The order applies only to those entries.
+            A complete ranking is needed to select a suggestion.
+          </p>
+          {partial.reasonCodes.includes('catalog-parts-missing') ? (
+            <p className="mt-2">
+              Check the offline catalog on the dashboard before trying again.
+              <RecoveryLinks links={['dashboard']} />
+            </p>
+          ) : (
+            <p className="mt-2">Select Find my next meal to try again.</p>
+          )}
+          <ol className="mt-3 list-decimal space-y-1 pl-6">
+            {partial.ranked.map(({ candidateKey, name, edibleGrams }) => (
+              <li key={candidateKey}>
+                {name} · {edibleGrams} g edible
+              </li>
+            ))}
+          </ol>
+        </section>
+      ) : null}
+
       {run ? (
         <section className="rounded-[2rem] border border-separator bg-surface p-6 sm:p-8">
           <h2 className="text-2xl font-semibold">
@@ -435,12 +747,6 @@ export function PlanningWorkspace() {
             {run.result.processed} of {run.result.total} catalog entries
             reviewed · {ranked.length} comparable.
           </p>
-          {!snapshot?.fresh ? (
-            <p className="mt-3 text-danger">
-              Your recorded data, catalog, or the recommendation time window
-              changed. Request a fresh recommendation.
-            </p>
-          ) : null}
           <NextMealRunOverview run={run} />
           {ranked.length === 0 ? (
             <p className="mt-4 text-sm text-muted">
@@ -490,11 +796,11 @@ export function PlanningWorkspace() {
                               ? { ...current, intention }
                               : current,
                           );
-                          setActualGrams(explanation?.edibleGrams ?? '');
+                          resetActualMeal();
                           setPlanningProgress(
                             'Selection saved. Confirm what you actually ate below.',
                           );
-                        }, false).catch(() =>
+                        }).catch(() =>
                           setError('The selected food could not be saved.'),
                         );
                       }}
@@ -581,6 +887,54 @@ export function PlanningWorkspace() {
             Selected: {explanations.get(selected.candidateKey)?.displayName} ·
             suggested {explanations.get(selected.candidateKey)?.edibleGrams} g.
           </p>
+          <button
+            className="mt-2 text-sm underline disabled:opacity-50"
+            disabled={busy}
+            type="button"
+            onClick={() => {
+              const intentionId = snapshot.intention!.intentionId;
+              perform(async () => {
+                await planning.clearIntention(intentionId);
+                setSnapshot((current) =>
+                  current?.intention?.intentionId === intentionId
+                    ? { ...current, intention: null }
+                    : current,
+                );
+                resetActualMeal();
+                setPlanningProgress(
+                  'Selection cleared. You can choose any ranked option.',
+                );
+              }).catch(() => setError('The selection could not be cleared.'));
+            }}
+          >
+            Clear selection
+          </button>
+          <p className="mt-4 text-sm">
+            Actual food or recipe:{' '}
+            <strong>
+              {actualChoice?.name ?? selectedExplanation?.displayName}
+            </strong>
+          </p>
+          <button
+            className="mt-2 text-sm underline disabled:opacity-50"
+            disabled={busy}
+            type="button"
+            onClick={() => setChangingFood((current) => !current)}
+          >
+            {changingFood ? 'Close food search' : 'Change food or recipe'}
+          </button>
+          {changingFood ? (
+            <FoodPicker
+              includeRecipes
+              label="Find what you ate"
+              onSelect={(choice) => {
+                setActualChoice(choice);
+                setActualGrams(choice.defaultGramWeight);
+                setChangingFood(false);
+              }}
+              store={foods}
+            />
+          ) : null}
           <div className="mt-4 flex flex-wrap gap-3">
             <label className="text-sm">
               Meal type
@@ -605,36 +959,67 @@ export function PlanningWorkspace() {
               <input
                 className="mt-1 block rounded-xl border border-separator bg-background px-3 py-2"
                 inputMode="decimal"
-                value={actualGrams}
+                value={confirmedGrams}
                 onChange={(event) => setActualGrams(event.target.value)}
               />
             </label>
+            <label className="text-sm">
+              Actual date and time
+              <input
+                className="mt-1 block rounded-xl border border-separator bg-background px-3 py-2"
+                type="datetime-local"
+                step={1}
+                value={actualTime}
+                onChange={(event) => setActualTime(event.target.value)}
+              />
+            </label>
+            <button
+              className="self-end px-3 py-2 text-sm underline"
+              type="button"
+              onClick={() => setActualTime(localTimeNow())}
+            >
+              Use current time
+            </button>
           </div>
           <button
             className="mt-5 rounded-xl bg-accent px-5 py-3 font-semibold text-accent-foreground disabled:opacity-50"
-            disabled={busy || !actualGrams}
+            disabled={busy || !confirmedGrams || !actualTime || changingFood}
             onClick={() => {
               perform(async (signal) => {
                 const mealId = await planning.logAsEaten({
                   intentionId: snapshot.intention!.intentionId,
                   mealType,
-                  occurredAt: new Date().toISOString(),
-                  edibleGrams: actualGrams,
+                  occurredAt: new Date(actualTime).toISOString(),
+                  edibleGrams: confirmedGrams,
+                  ...(actualChoice ? { actualChoice } : {}),
                 });
+                setRecordedMealId(mealId);
+                setSnapshot(null);
+                resetActualMeal();
+                if (signal.aborted) return;
+                planning
+                  .loadCalibrationReport(signal)
+                  .then((report) => {
+                    if (!signal.aborted) setCalibration(report);
+                  })
+                  .catch(() => undefined);
                 setPlanningProgress(
                   'Meal recorded. Recalculating the next recommendation…',
                 );
                 let result;
                 try {
                   result = await planning.createRecommendation(
-                    { inventory: inventoryOnly ? inventory : null },
-                    (progress) => setPlanningProgress(progress.message),
+                    inventoryRequest,
+                    reportPlanningProgress,
                     signal,
                   );
-                } catch (failure) {
-                  if (failure instanceof Error && failure.name === 'AbortError')
-                    throw failure;
-                  setNotice(`Meal recorded: ${mealId}`);
+                } catch {
+                  if (signal.aborted) {
+                    setPlanningProgress(
+                      'Recalculation canceled. Find your next meal when ready.',
+                    );
+                    return;
+                  }
                   setError(
                     'The meal was recorded, but the next recommendation could not be recalculated.',
                   );
@@ -642,8 +1027,9 @@ export function PlanningWorkspace() {
                   return;
                 }
                 if (result.status === 'READY') {
+                  setSnapshot(await storedRecommendation(planning, signal));
                   setNotice(
-                    `Meal recorded: ${mealId}. Your next recommendation is ready.`,
+                    'Meal recorded. Your next recommendation is ready.',
                   );
                   setPlanningProgress(
                     'Feedback applied. Review the recalculated ranking below.',
@@ -651,13 +1037,7 @@ export function PlanningWorkspace() {
                   setPagination({ runId: null, ranked: 0, unranked: 0 });
                   return;
                 }
-                setNotice(
-                  `Meal recorded: ${mealId}. ${inputGuidance(result.reasonCodes)}`,
-                );
-                setInputLink(inputDestination(result.reasonCodes));
-                setPlanningProgress(
-                  'The meal was recorded. More information is needed before the next ranking can continue.',
-                );
+                presentOutcome(result);
               }).catch(() =>
                 setError('The meal operation could not be completed.'),
               );
@@ -668,13 +1048,25 @@ export function PlanningWorkspace() {
           </button>
         </section>
       ) : null}
-      {snapshot?.loggedMealId ? (
+      {!busy && snapshot?.run && !snapshot.fresh && !snapshot.loggedMealId ? (
+        <p
+          role="status"
+          className="rounded-xl border border-separator p-4 text-sm"
+        >
+          This recommendation expired or its inputs changed. Find your next meal
+          to refresh it.
+        </p>
+      ) : null}
+      {recordedMealId || snapshot?.loggedMealId ? (
         <p
           className="rounded-xl border border-separator p-4 text-sm"
           role="status"
         >
           Your actual meal was recorded.{' '}
-          <Link className="underline" href={`/meals/${snapshot.loggedMealId}`}>
+          <Link
+            className="underline"
+            href={`/meals/${recordedMealId ?? snapshot?.loggedMealId}`}
+          >
             View the meal
           </Link>
         </p>

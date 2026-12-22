@@ -11,6 +11,14 @@ cancellation, or timeout.
 catalog and nutrition context, ranks and independently reviews the next meal,
 and saves the validated run. The UI receives only its compact outcome. The
 same worker validates and reloads saved runs for the planning page.
+The [Planning workspace](../components/planning-workspace.tsx) uses failure
+codes to offer recovery for unreadable inputs, ranking, review, and local saves.
+Verified saved views are read without rewriting the same projection. On a
+cache miss, the worker reuses the rebuilt projection for storage and display.
+Recommendation work reports checkpoints and asks the caller for permission to
+begin the atomic local write. The caller can cancel preparation before that
+boundary; after it, the worker reports the publication result. See the
+[typed outcome contract](../../../docs/engines/next-meal-contract.md#typed-outcome).
 It also reads one candidate's verified explanation from the canonical run only
 when the user opens that ranking disclosure.
 Pagination unmounts the previous result rows and aborts any unfinished

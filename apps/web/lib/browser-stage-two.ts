@@ -389,7 +389,7 @@ export class BrowserStageTwoStore {
   }
 
   public async enumerateNextMealCatalog(): Promise<NextMealCatalogSnapshot> {
-    const planningCatalog = this.planningCatalog();
+    let planningCatalog = this.planningCatalog();
     planningCatalog.useOwner(await this.ownerSubjectId());
     const [customFoods, recipes] = await Promise.all([
       this.listCustomFoods(),
@@ -406,20 +406,52 @@ export class BrowserStageTwoStore {
       const factory = this.dependencies.indexedDB;
       const installed = await activeCatalogV2(factory);
       const releaseId = installed?.releaseId ?? active?.releaseId ?? null;
+      let missingCatalog: NextMealCatalogSnapshot['missingCatalog'];
       if (installed && !planningCatalog.hasRelease(installed.releaseId)) {
-        await withCatalogV2(factory, async (staged) => {
-          const state = await staged.state();
-          if (
-            !state?.active ||
-            state.manifest.releaseId !== installed.releaseId
-          )
-            throw new Error('The active catalog changed during planning.');
-          const entries = [];
-          for await (const payload of staged.parts(state))
-            for (const entry of mapCatalogFoods(installed.releaseId, payload))
-              entries.push(entry);
-          planningCatalog.useMappedRelease(installed.releaseId, entries);
-        });
+        const { entries, missingParts, missingFoodCount } = await withCatalogV2(
+          factory,
+          async (staged) => {
+            const state = await staged.state();
+            if (
+              !state?.active ||
+              state.manifest.releaseId !== installed.releaseId
+            )
+              throw new Error('The active catalog changed during planning.');
+            const entries = [];
+            const missingParts: number[] = [];
+            let storedFoodCount = 0;
+            for (let index = 0; index < state.next; index++) {
+              const part = await staged.part(index);
+              if (!part) {
+                missingParts.push(index);
+                continue;
+              }
+              storedFoodCount += part.payload.foods.length;
+              entries.push(
+                ...mapCatalogFoods(installed.releaseId, part.payload),
+              );
+            }
+            const missingFoodCount =
+              state.manifest.counts.foods - storedFoodCount;
+            if (
+              missingFoodCount < 0 ||
+              (missingParts.length === 0 && missingFoodCount !== 0)
+            )
+              throw new Error(
+                'The installed catalog census does not match its manifest.',
+              );
+            return { entries, missingParts, missingFoodCount };
+          },
+        );
+        if (missingParts.length > 0) {
+          missingCatalog = {
+            releaseId: installed.releaseId,
+            partIndexes: missingParts,
+            foodCount: missingFoodCount,
+          };
+          planningCatalog = new IncrementalNextMealCatalog();
+        }
+        planningCatalog.useMappedRelease(installed.releaseId, entries);
       }
       if (releaseId !== null && !planningCatalog.hasRelease(releaseId)) {
         const mapped = await readMappedCatalog(
@@ -454,7 +486,7 @@ export class BrowserStageTwoStore {
           // Low storage must not prevent ranking from the verified catalog.
         }
       }
-      return snapshot;
+      return missingCatalog ? { ...snapshot, missingCatalog } : snapshot;
     } finally {
       await cache.close();
     }

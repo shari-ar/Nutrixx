@@ -383,8 +383,9 @@ feasibility or order changes, including:
 - a measurement used by an active response model changes;
 - the run's validity interval expires.
 
-A stale result remains historical and explainable. Selection is enabled for a
-fresh recalculation using the latest accepted facts.
+Selection requires a fresh recommendation based on the latest accepted facts.
+Replanning replaces the displayed recommendation and retains the
+[replay artifact](planning-replay.md) for audit.
 
 ## AI boundary
 

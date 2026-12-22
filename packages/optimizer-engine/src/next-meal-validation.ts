@@ -347,12 +347,16 @@ function inspectCandidate(
   const exclusions = request.exclusions;
   if (
     candidate.reference.kind === 'food' &&
-    exclusions.foodIds.includes(candidate.reference.foodId)
+    (exclusions.foodIds.includes(candidate.reference.foodId) ||
+      exclusions.exactCandidates?.foodIds.includes(candidate.reference.foodId))
   )
     return result('EXCLUDED', ['excluded-food']);
   if (
     candidate.reference.kind === 'recipe' &&
-    exclusions.recipeIds.includes(candidate.reference.recipeId)
+    (exclusions.recipeIds.includes(candidate.reference.recipeId) ||
+      exclusions.exactCandidates?.recipeIds.includes(
+        candidate.reference.recipeId,
+      ))
   )
     return result('EXCLUDED', ['excluded-recipe']);
   if (
@@ -392,7 +396,11 @@ function inspectCandidate(
     return result('UNAVAILABLE', ['inventory-insufficient']);
   if (
     candidate.restrictionEvidence.state === 'unknown' &&
-    Object.values(exclusions).some((values) => values.length > 0)
+    exclusions.foodIds.length +
+      exclusions.recipeIds.length +
+      exclusions.ingredientFoodIds.length +
+      exclusions.allergenCodes.length >
+      0
   )
     return result(
       'EVIDENCE_LIMITED',
@@ -474,6 +482,7 @@ export interface NextMealCandidateExplanationV1 {
     readonly referenceType: string;
     readonly referenceReleaseId: string;
     readonly recordedAmount: NextMealRankedCandidate['weightedDistance'];
+    readonly weightedHistory?: true;
     readonly projectedAmount: NextMealRankedCandidate['weightedDistance'];
     readonly normalizedDistance: NextMealRankedCandidate['weightedDistance'];
     readonly acceptedMealIds: readonly string[];
@@ -595,6 +604,7 @@ export function reviewNextMealRankingV1(
             referenceType: rule.target.referenceType,
             referenceReleaseId: rule.target.releaseId,
             recordedAmount: score.recordedAmount,
+            ...(rule.weightedHistory ? { weightedHistory: true as const } : {}),
             projectedAmount: score.projectedAmount,
             normalizedDistance: score.normalizedDistance,
             acceptedMealIds: input.acceptedMeals

@@ -101,6 +101,13 @@ recommendation after validation.
 
 ## Catalog classification and ranking
 
+The starting profile can exclude an exact food or recipe by canonical identity.
+This excludes the item from the recommendation list and preserves unrelated
+options. Allergen restrictions require verified evidence for each candidate:
+a verified match is excluded, and unresolved evidence yields
+`EVIDENCE_LIMITED`. Unrecognized restriction text yields `NEEDS_INPUT`.
+See the [browser restriction mapping](../../apps/web/lib/next-meal-restrictions.ts).
+
 Every entry in the frozen catalog manifest receives exactly one primary
 classification. Reason codes and evidence details remain attached to the
 entry.
@@ -181,9 +188,24 @@ candidate exposes its relative order and combined target gap, followed by
 per-nutrient recorded and projected amounts, target, normalized gap, weight, applied
 and configured history windows, linked accepted meals, reference and horizon
 citations, and food-composition provenance. The gap is identified as a ranking
-comparison rather than a health score. Historical runs retain these frozen
-explanations after expiry. The initial active release uses documented
-nutrition-day references. A tested
+comparison rather than a health score. The active baseline compares intake
+over the previous 24 elapsed hours with daily reference targets, as specified
+in the [interim lookback decision](../decisions/ADR-0016-history-aware-next-meal-constraints.md#interim-24-hour-lookback).
+
+The starting profile records age and asks whether pregnancy, lactation, or
+a condition or treatment affecting food choices applies. Settings can revise
+these answers. An explicitly out-of-scope or undisclosed answer withholds
+recommendations. The existing adult age boundary applies to profile entry.
+
+[Meal planning settings](https://github.com/shari-ar/Nutrixx/blob/main/apps/web/app/settings/README.md)
+can opt into applying provisional nutrient upper limits. The option defaults
+to off. When enabled, eligible provisional numeric, compatible-unit,
+all-intake limits use the same hard-constraint path as reviewed limits.
+The limit uses the nutrition-day subtotal and evidence, independently of
+the selected target lookback. A proposal needs sufficient evidence to show it
+is within the limit. The opt-in leaves the policy's publication
+status and public-release review requirements intact.
+A tested
 multi-day policy path accepts separately sourced horizons when such a release
 is published. Measured device-envelope sign-off remains a conformance task.
 Large ranked and evidence-limited sets render as bounded pages. Detailed
@@ -219,6 +241,26 @@ available manifest yields `PARTIAL` when a validated subset exists, with
 explicit missing scope. Sparse food composition yields `EVIDENCE_LIMITED`,
 rather than `INFEASIBLE`.
 
+When no recommendation can be shown, the
+[Planning guidance](../../apps/web/components/planning-guidance.ts) explains
+the cause in plain language and points to a recovery action when available.
+Keep confirmed constraint conflicts distinct from missing evidence needed to
+check those constraints. Distinguish an unanswered eligibility question from
+a profile outside the supported scope, and link to the eligibility settings
+without suggesting that users change accurate answers. Local read failures
+identify the affected data rather than borrowing another operation's message.
+
+The browser [outcome contract](../../apps/web/lib/next-meal-outcome.ts) carries
+attempt identities and the most recent progress checkpoint, even if the worker
+stops. Catalog coverage and the input fingerprint are unknown until the worker
+establishes them. The v1 worker budget allows a bounded preview after four
+minutes and stops preparation after five minutes. A preview reranks a bounded
+subset under the frozen policy, validates it independently, and records its
+scope. Selection requires a complete run. Missing parts of an active catalog can also
+produce a validated preview; without one, the user is directed to catalog
+installation. Cancellation can stop preparation up to the start of atomic
+publication. Once publication starts, the worker reports its actual outcome.
+
 ## Cross-field invariants
 
 1. Request, run, outcome, user-record, and inventory owners match. Exact
@@ -236,8 +278,7 @@ rather than `INFEASIBLE`.
    catalog coverage, ordering, and every material numeric explanation claim.
 7. A cached outcome is current only while profile, restriction, meal,
    inventory, food/recipe, catalog, reference, temporal, and policy revisions
-   match its frozen input and its time validity window remains open. An older
-   run remains historical.
+   match its frozen input and its time validity window remains open.
 
 ## Run, replay, and user commands
 
@@ -248,12 +289,14 @@ candidate/portion facts needed to interpret a selected recommendation after
 reference-cache eviction. Its canonical record envelope binds the run ID and
 owner. Hashes use canonical JSON and SHA-256 under the shared canonical model.
 The local Free policy expires a recommendation after 15 minutes, at the
-nutrition-day boundary, or when a recorded meal leaves an active elapsed-time
-window, whichever comes first. The exact UTC expiry is frozen with the run and
-recomputed during replay. A time-expired run stays readable as history; the
-application requires a new run before selection or consumption. One run can
-lead to at most one recorded eating occasion, including after the user revises
-their selection.
+nutrition-day boundary, when a recorded meal leaves an active elapsed-time
+window, or when available stock in a restricted request expires, whichever
+comes first. The exact UTC expiry is frozen with the run and
+recomputed during replay. The application requires a new run before selection
+or consumption once the current run expires. Replanning replaces the displayed
+recommendation and retains its [replay artifact](planning-replay.md) for audit.
+One run can lead to at most one recorded eating occasion, including after the
+user revises their selection.
 Portable export includes user-owned run records and required replay evidence;
 reference releases remain identified by immutable manifest and digest.
 The planning list receives only explanation summaries. Complete nutrient,
@@ -264,11 +307,15 @@ terminates its worker; closing the explanation disclosure has the same effect.
 Replay evidence remains unchanged by this display projection.
 
 `SelectNextMeal` references a `READY` run and one validated ranked candidate,
-then creates or revises an intention. `LogAsEaten` separately confirms the
+then creates or revises an intention. Clearing an intention returns the
+current ranked list to an unselected state without affecting intake.
+`LogAsEaten` separately confirms the
 actual food or recipe revision, edible amount, and consumption instant through
 the consumption ledger. It may link to an intention while preserving the
-actual consumed facts. A fresh ranking is requested after material intake or
-context changes. Selection and logging are application commands, rather than
+actual consumed facts. Opening Planning reuses a valid saved ranking or
+starts a new local request. Committing a meal starts a fresh ranking and the
+meal receipt remains available if recalculation stops or fails. Selection
+and logging are application commands, rather than
 implicit effects of an engine result.
 
 ## Contract verification

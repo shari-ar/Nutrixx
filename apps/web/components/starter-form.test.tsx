@@ -50,6 +50,7 @@ describe('StarterForm', () => {
     expect(screen.getByLabelText(/physiological reference/i)).toBeRequired();
     expect(screen.getByLabelText(/primary goal/i)).toBeRequired();
     expect(screen.getByLabelText(/food restrictions/i)).not.toBeRequired();
+    expect(screen.getByLabelText(/does any of this apply/i)).toBeRequired();
   });
 
   it('collapses completed onboarding into a dashboard continuation', async () => {
@@ -93,9 +94,17 @@ describe('StarterForm', () => {
     fireEvent.change(screen.getByLabelText(/primary goal/i), {
       target: { value: 'maintain' },
     });
+    fireEvent.change(screen.getByLabelText(/does any of this apply/i), {
+      target: { value: 'pregnancy' },
+    });
     fireEvent.submit(form);
 
     await waitFor(() => expect(save).toHaveBeenCalledOnce());
+    expect(save).toHaveBeenCalledWith(
+      expect.objectContaining({
+        planningEligibility: 'pregnancy',
+      }),
+    );
     expect(navigation.push).toHaveBeenCalledWith('/dashboard');
     expect(screen.getByText(/offline mode is active/i)).toBeInTheDocument();
   });

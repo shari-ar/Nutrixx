@@ -7,9 +7,8 @@
 | Owner         | Nutrixx Engineering                                           |
 | Last reviewed | 2026-10-18                                                    |
 
-This documentation defines the product Nutrixx is intended to become. The
-current repository scaffold is an implementation starting point; completed
-capabilities require linked verification evidence.
+This documentation defines intended product behavior, technical contracts,
+design decisions, and how to verify them.
 
 The rendered, searchable edition is published at
 <https://shari-ar.github.io/Nutrixx/>. This Markdown tree remains the canonical
@@ -52,6 +51,14 @@ Every durable document MUST identify its status, owner, audience, and review
 date. Normative terms **MUST**, **SHOULD**, and **MAY** use the meanings defined
 by [RFC 2119](https://www.rfc-editor.org/rfc/rfc2119) and
 [RFC 8174](https://www.rfc-editor.org/rfc/rfc8174).
+
+Technical docs describe lasting requirements, architecture, supported behavior,
+repeatable procedures, and acceptance criteria. A fixed test fixture, a
+versioned contract, or an accepted decision belongs here when readers need it
+to understand or reproduce behavior. Use issues and pull requests for defect
+reports, temporary workarounds, and progress updates. Keep individual test
+results and benchmark timings with their run or release artifacts. Link to
+that evidence when useful.
 
 All documentation, diagrams, examples, filenames, and generated site copy MUST
 use US English. Quotations, official external names, standardized codes, and

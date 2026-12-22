@@ -17,6 +17,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { BrowserOnboardingStore } from './browser-onboarding';
 import { BrowserOutcomeFeedbackStore } from './browser-outcome-feedback';
 import { BrowserPlanningStore } from './browser-planning';
+import { BrowserPlanningStore as PlanningCore } from './browser-planning-core';
+import {
+  completeNextMealOutcome,
+  initialNextMealCheckpoint,
+  NEXT_MEAL_WORKER_LIMIT_MS,
+} from './next-meal-outcome';
 import { LOCAL_USER_DATABASE_NAME } from './storage-constants';
 
 import type { BrowserNutritionSnapshotV1 } from './browser-nutrition-state';
@@ -93,9 +99,9 @@ beforeEach(() => {
     value: {
       request: async (
         _name: string,
-        _options: unknown,
-        work: () => Promise<unknown>,
-      ) => work(),
+        optionsOrWork: unknown,
+        work?: () => Promise<unknown>,
+      ) => (typeof optionsOrWork === 'function' ? optionsOrWork() : work?.()),
     },
   });
   localStorage.clear();
@@ -198,7 +204,11 @@ describe('browser next-meal planning', () => {
                   }
                 : {
                     status: 'RECOMMENDATION',
-                    result: { status: 'READY', runId: 'worker-run' },
+                    result: completeNextMealOutcome(
+                      { requestId: 'worker-request', runId: 'worker-run' },
+                      { ...initialNextMealCheckpoint, processed: 1, total: 1 },
+                      { status: 'READY', resultHash: 'fixture-hash' },
+                    ),
                   };
         queueMicrotask(() =>
           this.onmessage?.({
@@ -216,7 +226,7 @@ describe('browser next-meal planning', () => {
       await planning.createRecommendation({ inventory: null }, (update) =>
         recommendationProgress.push(update.stage),
       ),
-    ).toEqual({ status: 'READY', runId: 'worker-run' });
+    ).toMatchObject({ status: 'READY', runId: 'worker-run' });
     expect(recommendationProgress).toEqual(['ranking-catalog']);
     expect(await planning.load()).toEqual({
       run: null,
@@ -282,6 +292,17 @@ describe('browser next-meal planning', () => {
 
       public postMessage(request: NextMealPreparationRequestV1): void {
         if (this.id === 1) {
+          this.onmessage?.({
+            data: {
+              status: 'CHECKPOINT',
+              checkpoint: {
+                ...initialNextMealCheckpoint,
+                phase: 'scoring',
+                processed: 2,
+                total: 9,
+              },
+            },
+          } as MessageEvent<NextMealPreparationMessageV1>);
           releaseFirstStart?.();
           return;
         }
@@ -305,13 +326,83 @@ describe('browser next-meal planning', () => {
     const superseded = planning.createRecommendation({ inventory: null });
     await firstStarted;
     const replacement = planning.createRecommendation({ inventory: null });
-    await expect(superseded).rejects.toMatchObject({ name: 'AbortError' });
+    await expect(superseded).resolves.toMatchObject({
+      status: 'CANCELLED',
+      reasonCodes: ['superseded'],
+      phase: 'scoring',
+      processed: 2,
+      total: 9,
+    });
     await expect(replacement).resolves.toEqual({
       status: 'READY',
       runId: 'replacement-run',
     });
     expect(workersCreated).toBe(2);
     expect(terminated).toEqual([1, 2]);
+  });
+
+  it('stops a stalled recommendation with a typed search limit', async () => {
+    const onboarding = new BrowserOnboardingStore({
+      storage: localStorage,
+      indexedDB,
+      keyRange: IDBKeyRange,
+      createId: () => crypto.randomUUID(),
+      now: () => NOW,
+      timeZone: () => 'UTC',
+    });
+    await onboarding.save({
+      ageYears: 30,
+      heightCentimeters: '170',
+      weightKilograms: '70',
+      physiologicalReference: 'female',
+      primaryGoal: 'maintain',
+      foodRestrictions: [],
+    });
+    vi.useRealTimers();
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
+    vi.setSystemTime(new Date(NOW));
+    const terminate = vi.fn();
+    const started = Promise.withResolvers<void>();
+    vi.stubGlobal(
+      'Worker',
+      class {
+        public onmessage:
+          | ((event: MessageEvent<NextMealPreparationMessageV1>) => void)
+          | null = null;
+        public postMessage() {
+          this.onmessage?.(
+            new MessageEvent('message', {
+              data: {
+                status: 'CHECKPOINT',
+                checkpoint: {
+                  ...initialNextMealCheckpoint,
+                  phase: 'scoring',
+                  processed: 5,
+                  total: 17,
+                },
+              },
+            }),
+          );
+          started.resolve();
+        }
+        public terminate = terminate;
+      },
+    );
+    const pending = new BrowserPlanningStore(
+      undefined,
+      onboarding,
+    ).createRecommendation({ inventory: null });
+    await started.promise;
+    await vi.advanceTimersByTimeAsync(NEXT_MEAL_WORKER_LIMIT_MS);
+    await expect(pending).resolves.toMatchObject({
+      status: 'SEARCH_LIMIT',
+      reasonCodes: ['worker-budget-exhausted'],
+      phase: 'scoring',
+      processed: 5,
+      total: 17,
+      limitMs: NEXT_MEAL_WORKER_LIMIT_MS,
+    });
+    expect(terminate).toHaveBeenCalledTimes(1);
   });
 
   it('terminates every active planning worker when its workspace unmounts', async () => {
@@ -539,9 +630,52 @@ describe('browser next-meal planning', () => {
       intention: null,
       loggedMealId: null,
     });
-    expect(await planning.createRecommendation({ inventory: null })).toEqual({
+    expect(
+      await planning.createRecommendation({ inventory: null }),
+    ).toMatchObject({
       status: 'NEEDS_INPUT',
       reasonCodes: ['nutrition-market-required'],
+    });
+    const original = await onboarding.load();
+    if (!original) throw new Error('Fixture must have a local profile.');
+    await onboarding.savePlanningPreferences(
+      {
+        ageYears: 31,
+        planningEligibility: 'lactation',
+        planningHistory: 'weighted-three-days',
+        useProvisionalPlanningLimits: true,
+      },
+      original.revision,
+    );
+    expect(await onboarding.load()).toMatchObject({
+      revision: original.revision + 1,
+      ageYears: 31,
+      planningEligibility: 'lactation',
+      planningHistory: 'weighted-three-days',
+      useProvisionalPlanningLimits: true,
+    });
+    expect(
+      await planning.createRecommendation({ inventory: null }),
+    ).toMatchObject({
+      status: 'OUT_OF_SCOPE',
+      reasonCodes: ['planning-population-out-of-scope'],
+    });
+    const updated = await onboarding.load();
+    if (!updated) throw new Error('Fixture must have a local profile.');
+    await onboarding.savePlanningPreferences(
+      {
+        ageYears: 31,
+        planningEligibility: 'undisclosed',
+        planningHistory: 'weighted-three-days',
+        useProvisionalPlanningLimits: true,
+      },
+      updated.revision,
+    );
+    expect(
+      await planning.createRecommendation({ inventory: null }),
+    ).toMatchObject({
+      status: 'OUT_OF_SCOPE',
+      reasonCodes: ['planning-eligibility-undisclosed'],
     });
   });
 
@@ -707,6 +841,35 @@ describe('browser next-meal planning', () => {
       false,
       solveShadowForTest,
     );
+    const preview = new PlanningCore(
+      undefined,
+      onboarding,
+      nutrition,
+      {
+        ...foods,
+        enumerateNextMealCatalog: async () => ({
+          ...(await foods.enumerateNextMealCatalog()),
+          missingCatalog: {
+            releaseId: 'fixture-release',
+            partIndexes: [1],
+            foodCount: 1,
+          },
+        }),
+      },
+      solveShadowForTest,
+    );
+    expect(
+      await preview.createRecommendation({ inventory: null }),
+    ).toMatchObject({
+      status: 'PARTIAL',
+      processed: 1,
+      total: 2,
+      reasonCodes: ['catalog-parts-missing'],
+      missingCount: 1,
+      scope: { missingCatalogParts: [1] },
+      ranked: [{ name: 'Test food' }],
+    });
+    expect(await planningRecordTypes()).toEqual([]);
     const created = await planning.createRecommendation({ inventory: null });
     expect(created.status).toBe('READY');
     if (created.status !== 'READY') return;
@@ -724,7 +887,7 @@ describe('browser next-meal planning', () => {
     ]);
     expect(ranked.run.result).not.toHaveProperty('unranked');
     expect(ranked.run.temporalPolicy.releaseId).toBe(
-      'free-next-meal-daily-baseline-v1',
+      'free-next-meal-rolling-24h-baseline-v1',
     );
     expect(ranked.run.appliedTemporalRules).toHaveLength(1);
     expect(ranked.run.decisionModel).toMatchObject({
@@ -855,6 +1018,21 @@ describe('browser next-meal planning', () => {
     expect(replay.fresh).toBe(true);
     expect(replay.run?.result).toEqual(ranked.run?.result);
     const candidateKey = replay.run!.result.ranked[0]!.candidateKey;
+    const cleared = await planning.select(refreshed.runId, candidateKey);
+    await planning.clearIntention(cleared);
+    expect(await planning.load()).toMatchObject({
+      fresh: true,
+      intention: null,
+    });
+    await expect(
+      planning.logAsEaten({
+        intentionId: cleared,
+        mealType: 'lunch',
+        occurredAt: new Date().toISOString(),
+        edibleGrams: '90',
+      }),
+    ).rejects.toThrow('stale');
+    vi.setSystemTime(new Date('2026-10-12T12:15:01.000Z'));
     const intentionId = await planning.select(refreshed.runId, candidateKey);
     expect((await planning.load()).intention?.intentionId).toBe(intentionId);
     await planning.logAsEaten({
@@ -890,5 +1068,30 @@ describe('browser next-meal planning', () => {
         edibleGrams: '90',
       }),
     ).rejects.toThrow('already logged');
+    const confirmed = await planning.confirmInventory({
+      revision: 0,
+      items: [
+        {
+          choice: {
+            key: candidateKey,
+            name: food.displayName,
+            description: food.displayName,
+            reference: food.reference,
+            defaultGramWeight: '100',
+            preparationState: food.preparationState,
+            provenance: 'fixture',
+            completeness: 'source-backed',
+          },
+          edibleGrams: '120',
+          expiryDate: '2026-10-12',
+          expiresAt: '2026-10-13T00:00:00.000Z',
+        },
+      ],
+    });
+    expect(await planning.loadInventory()).toEqual(confirmed);
+    await expect(
+      planning.confirmInventory({ revision: 0, items: [] }),
+    ).rejects.toThrow('another view');
+    expect(await planning.loadInventory()).toEqual(confirmed);
   });
 });

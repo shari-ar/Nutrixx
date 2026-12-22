@@ -1,5 +1,10 @@
 # Optimizer engine source
 
+The ranking request can freeze nutrition-day boundaries for weighted meal
+history while retaining the original meal observations. The
+[next-meal contract](../../../docs/engines/next-meal-contract.md)
+defines which history modes the browser exposes.
+
 | File                                  | Responsibility                                                            |
 | ------------------------------------- | ------------------------------------------------------------------------- |
 | `next-meal-candidates.ts`             | Complete next-meal census and source-backed classification                |
@@ -29,6 +34,9 @@
 | `next-meal-decision-policy.ts`        | Complete hard-constraint policy and active/deferred objective hierarchy   |
 | `next-meal-decision-policy.test.ts`   | Policy order, activation, and non-fabrication fixtures                    |
 | `index.ts`                            | Public package surface                                                    |
+
+The classifier and independent reviewer apply exact food and recipe exclusions
+by canonical identity. Allergen comparisons require verified candidate evidence.
 
 The active Free planner ranks a complete classified local catalog for one next
 meal. Its result is independently validated before user presentation and

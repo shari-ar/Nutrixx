@@ -113,8 +113,8 @@ percentage describes recorded intake relative to a reference; personal
 nutritional status requires a separate qualified assessment.
 
 The [Stage 3 acceptance protocol](../quality/stage-3-local-nutrition-acceptance.md)
-tracks independent reference fixtures, release-impact replay, offline behavior,
-and the pending human comprehension evaluation.
+defines independent reference fixtures, release-impact replay, offline checks,
+and human comprehension evaluation.
 
 ## Statuses
 

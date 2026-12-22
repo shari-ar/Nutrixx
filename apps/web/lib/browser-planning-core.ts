@@ -5,7 +5,10 @@ import {
   verifyCanonicalRecordV1,
   type CanonicalRecordV1,
 } from '@nutrixx/canonical-schema';
-import { getAdultDriBaselineReleaseV1 } from '@nutrixx/nutrition-engine';
+import {
+  assessHealthContextV1,
+  getAdultDriBaselineReleaseV1,
+} from '@nutrixx/nutrition-engine';
 import {
   NEXT_MEAL_DOMAIN_ADAPTER_VERSION_V1,
   NEXT_MEAL_RANKING_POLICY_VERSION_V1,
@@ -19,6 +22,7 @@ import {
   buildPlanningCalibrationReportV1,
   nextMealSourceKey,
   NextMealCompactRankingResultV1Schema,
+  NextMealCandidateRequestSchema,
   NextMealAppliedTemporalRuleV1Schema,
   NextMealTemporalPolicyReleaseV1Schema,
   compactNextMealRankingResultV1,
@@ -37,7 +41,6 @@ import {
   type NextMealAppliedTemporalRuleV1,
   type NextMealRankingReviewV1,
   type NextMealTemporalPolicyReleaseV1,
-  type PlanningFeasibilityDiagnosisV1,
   type PlanningCalibrationReportV1,
   type PlanningFeedbackEventV1,
   type PlanningFeedbackTrialV1,
@@ -69,18 +72,32 @@ import {
 import {
   NEXT_MEAL_DAILY_BASELINE_POLICY_VERSION_V1,
   buildNextMealInputV1,
+  type ConfirmedInventoryV1,
   type DeclaredInventoryItemV1,
 } from './next-meal-input';
+import {
+  completeNextMealOutcome,
+  initialNextMealCheckpoint,
+  NEXT_MEAL_PARTIAL_AFTER_MS,
+  NEXT_MEAL_WORKER_LIMIT_MS,
+  type NextMealAttemptV1,
+  type NextMealOutcomeCheckpointV1,
+  type NextMealOutcomeValueV1,
+  type NextMealOutcomeV1,
+} from './next-meal-outcome';
 import { LOCAL_USER_DATABASE_NAME } from './storage-constants';
 
 const RUN_TYPE = 'planning.next-meal-run';
 const REPLAY_TYPE = 'planning.next-meal-replay';
 const INTENTION_TYPE = 'planning.next-meal-intention';
+const INVENTORY_TYPE = 'planning.personal-inventory';
 const FEEDBACK_TRIAL_TYPE = 'planning.next-meal-feedback-trial';
 const FEEDBACK_EVENT_TYPE = 'planning.next-meal-feedback-event';
 const SHADOW_COMPARISON_TYPE = 'planning.next-meal-shadow-comparison';
 const ACTIVE_PLANNING_RECORD_TYPES = new Set([RUN_TYPE, INTENTION_TYPE]);
 const ENGINE_VERSION = 'free-next-meal-local-v1';
+const PARTIAL_CANDIDATE_LIMIT = 32;
+class NextMealBudgetReached extends Error {}
 const PLANNING_USER_CONTEXT_TYPES = new Set([
   'user-context.starting-profile',
   'user-context.nutrition-market',
@@ -158,6 +175,15 @@ export interface NextMealIntentionV1 {
   readonly candidateKey: string;
   readonly portionId: string;
   readonly selectedAt: string;
+  readonly clearedAt?: string;
+}
+
+export interface LogNextMealInput {
+  readonly intentionId: string;
+  readonly mealType: SaveMealInput['mealType'];
+  readonly occurredAt: string;
+  readonly edibleGrams: string;
+  readonly actualChoice?: FoodChoice;
 }
 
 export type NextMealSelectionStageV1 = 'validating' | 'saving';
@@ -291,7 +317,17 @@ async function readRun(
   );
   if (
     appliedTemporalRules.length !== input.temporalRules.length ||
-    data['validUntil'] !== nextMealValidUntilV1(input, temporalPolicy) ||
+    data['validUntil'] !==
+      nextMealValidUntilV1(
+        {
+          ...input,
+          candidates: {
+            ...input.candidates,
+            inventory: replayArtifact.request.candidates.inventory,
+          },
+        },
+        temporalPolicy,
+      ) ||
     new Set(appliedTemporalRules.map((rule) => rule.ruleId)).size !==
       appliedTemporalRules.length ||
     appliedTemporalRules.some(
@@ -452,7 +488,10 @@ function readIntention(record: CanonicalRecordV1): NextMealIntentionV1 {
     typeof data['runId'] !== 'string' ||
     typeof data['candidateKey'] !== 'string' ||
     typeof data['portionId'] !== 'string' ||
-    typeof data['selectedAt'] !== 'string'
+    typeof data['selectedAt'] !== 'string' ||
+    (data['clearedAt'] !== undefined &&
+      (data['clearedAt'] !== record.updatedAt ||
+        String(data['clearedAt']) < data['selectedAt']))
   )
     throw new TypeError('A stored next-meal selection is invalid.');
   return data as unknown as NextMealIntentionV1;
@@ -587,6 +626,7 @@ export class BrowserPlanningStore {
       .filter(
         (record) =>
           PLANNING_USER_CONTEXT_TYPES.has(record.recordType) ||
+          record.recordType === INVENTORY_TYPE ||
           /^(?:food|recipe|consumption)\./.test(record.recordType),
       )
       .map((record): [string, string] => [
@@ -684,7 +724,7 @@ export class BrowserPlanningStore {
     for (const selection of selections) {
       if (consumedTrialIds.has(selection.trialId)) continue;
       const meal = mealByIntention.get(selection.intentionId);
-      if (!meal) continue;
+      if (!meal || meal.occurredAt < selection.observedAt) continue;
       const matchedGrams = meal.items
         .filter(
           ({ reference }) =>
@@ -747,30 +787,175 @@ export class BrowserPlanningStore {
     });
   }
 
+  public async loadInventory(): Promise<ConfirmedInventoryV1> {
+    if (!(await this.onboarding.load())) return { revision: 0, items: [] };
+    return this.withRepository(async (repository, owner) => {
+      const saved = (await repository.listBySubject(owner)).find(
+        (record) => record.recordType === INVENTORY_TYPE,
+      );
+      if (!saved) return { revision: 0, items: [] };
+      if (
+        !(await verifyCanonicalRecordV1(saved, sha256Canonical)) ||
+        !isObject(saved.payload) ||
+        !Array.isArray(saved.payload['items'])
+      )
+        throw new TypeError('The saved inventory could not be verified.');
+      return {
+        revision: saved.logicalVersion,
+        items: saved.payload[
+          'items'
+        ] as unknown as readonly DeclaredInventoryItemV1[],
+      };
+    });
+  }
+
+  public async confirmInventory(
+    draft: ConfirmedInventoryV1,
+  ): Promise<ConfirmedInventoryV1> {
+    const owner = (await this.onboarding.load())?.ownerSubjectId;
+    if (!owner || !navigator.locks)
+      throw new TypeError(
+        'Complete the starting profile in a secure browser context.',
+      );
+    return navigator.locks.request(`nutrixx:planning:${owner}`, async () =>
+      this.withRepository(async (repository, currentOwner) => {
+        if (currentOwner !== owner)
+          throw new TypeError('The active profile changed.');
+        const previous = (await repository.listBySubject(owner)).find(
+          (record) => record.recordType === INVENTORY_TYPE,
+        );
+        if ((previous?.logicalVersion ?? 0) !== draft.revision)
+          throw new TypeError(
+            'Inventory changed in another view. Reopen Planning and review the saved stock.',
+          );
+        const revision = draft.revision + 1;
+        const items = draft.items.map((item) => ({
+          choice: {
+            key: item.choice.key,
+            name: item.choice.name,
+            description: item.choice.description,
+            reference: item.choice.reference,
+            defaultGramWeight: item.choice.defaultGramWeight,
+            preparationState: item.choice.preparationState,
+            provenance: item.choice.provenance,
+            completeness: item.choice.completeness,
+          },
+          edibleGrams: item.edibleGrams,
+          ...(item.expiryDate ? { expiryDate: item.expiryDate } : {}),
+          ...(item.expiresAt ? { expiresAt: item.expiresAt } : {}),
+        }));
+        const keys = new Set(
+          items.map(
+            ({ choice }) =>
+              `${nextMealSourceKey(choice.reference)}:${choice.preparationState}`,
+          ),
+        );
+        if (
+          keys.size !== items.length ||
+          items.some(({ edibleGrams }) => Number(edibleGrams) <= 0)
+        )
+          throw new TypeError(
+            'Enter a positive edible amount for each unique inventory item.',
+          );
+        NextMealCandidateRequestSchema.shape.inventory.parse({
+          mode: 'AVAILABLE_ONLY',
+          revision,
+          entries: items.map(({ choice, edibleGrams, expiresAt }) => ({
+            reference: choice.reference,
+            preparationState: choice.preparationState,
+            edibleGrams,
+            ...(expiresAt ? { expiresAt } : {}),
+          })),
+        });
+        const now = new Date().toISOString();
+        const created = await this.record(
+          previous?.recordId ?? crypto.randomUUID(),
+          owner,
+          INVENTORY_TYPE,
+          { items },
+          now,
+          'user-entered',
+        );
+        const { integrity: _integrity, ...record } = created;
+        const updated = await sealCanonicalRecordV1(
+          {
+            ...record,
+            logicalVersion: revision,
+            createdAt: previous?.createdAt ?? now,
+          },
+          sha256Canonical,
+        );
+        await repository.commit({
+          commandId: `confirm-inventory:${updated.recordId}:${revision}`,
+          occurredAt: now,
+          mutations: [{ kind: 'put', record: updated }],
+        });
+        return { revision, items };
+      }),
+    );
+  }
+
   public async createRecommendation(
     options: {
       readonly inventory: readonly DeclaredInventoryItemV1[] | null;
+      readonly inventoryRevision?: number;
       readonly rankingChunkHints?: NextMealRankingChunkHintsV1;
+      readonly attempt?: NextMealAttemptV1;
+      readonly onCheckpoint?: (checkpoint: NextMealOutcomeCheckpointV1) => void;
+      readonly partialAfterMs?: number;
+      readonly beforePublish?: () => Promise<void>;
     },
     onStage?: (
       stage: NextMealRecommendationStageV1,
       detail?: NextMealRecommendationStageDetailV1,
     ) => void,
-  ): Promise<
-    | { readonly status: 'READY'; readonly runId: string }
-    | {
-        readonly status: 'NEEDS_INPUT';
-        readonly reasonCodes: readonly string[];
-        readonly diagnosis?: PlanningFeasibilityDiagnosisV1;
-      }
-    | {
-        readonly status: 'INFEASIBLE';
-        readonly reasonCodes: readonly string[];
-        readonly diagnosis: PlanningFeasibilityDiagnosisV1;
-      }
-  > {
+  ): Promise<NextMealOutcomeV1> {
+    const attempt = options.attempt ?? {
+      requestId: crypto.randomUUID(),
+      runId: crypto.randomUUID(),
+    };
+    const deadline =
+      performance.now() +
+      (options.partialAfterMs ?? NEXT_MEAL_PARTIAL_AFTER_MS);
+    let checkpoint = initialNextMealCheckpoint;
+    const update = (changes: Partial<NextMealOutcomeCheckpointV1>) => {
+      checkpoint = { ...checkpoint, ...changes };
+      options.onCheckpoint?.(checkpoint);
+    };
+    const complete = (value: NextMealOutcomeValueV1) =>
+      completeNextMealOutcome(attempt, checkpoint, value);
+    const searchLimit = () =>
+      complete({
+        status: 'SEARCH_LIMIT',
+        reasonCodes: ['worker-budget-exhausted'],
+        limitMs: NEXT_MEAL_WORKER_LIMIT_MS,
+      });
     const profile = await this.onboarding.load();
-    if (!profile) throw new TypeError('Complete the starting profile first.');
+    if (!profile)
+      return complete({
+        status: 'NEEDS_INPUT',
+        reasonCodes: ['starting-profile-required'],
+      });
+    const context = assessHealthContextV1({
+      profile,
+      assessedAt: new Date().toISOString(),
+      ...(profile.planningEligibility === 'pregnancy' ||
+      profile.planningEligibility === 'lactation'
+        ? { lifeStage: profile.planningEligibility }
+        : {}),
+      declaredHigherRiskContext:
+        profile.planningEligibility === 'higher-risk' ||
+        profile.planningEligibility === 'undisclosed',
+    });
+    if (context.status === 'OUT_OF_SCOPE')
+      return complete({
+        status: 'OUT_OF_SCOPE',
+        reasonCodes: [
+          profile.planningEligibility === 'undisclosed'
+            ? 'planning-eligibility-undisclosed'
+            : 'planning-population-out-of-scope',
+        ],
+      });
     onStage?.('clearing-prior-run');
     await this.withRepository(async (repository, owner) => {
       await this.reconcileConsumedFeedback(repository, owner);
@@ -840,40 +1025,196 @@ export class BrowserPlanningStore {
         ],
       });
     });
-    const before = await this.withRepository((repository, owner) =>
-      this.freshnessHash(repository, owner),
-    );
+    const before = await this.withRepository(async (repository, owner) => {
+      const fingerprint = await this.freshnessHash(repository, owner);
+      const currentProfile = await repository.getById(profile.profileId);
+      return owner === profile.ownerSubjectId &&
+        currentProfile?.logicalVersion === profile.revision
+        ? fingerprint
+        : null;
+    });
+    if (before === null)
+      return complete({
+        status: 'NEEDS_INPUT',
+        reasonCodes: ['planning-inputs-changed'],
+      });
+    if (
+      options.inventory !== null &&
+      options.inventoryRevision !== undefined &&
+      (await this.loadInventory()).revision !== options.inventoryRevision
+    )
+      return complete({
+        status: 'NEEDS_INPUT',
+        reasonCodes: ['inventory-revision-changed'],
+      });
     onStage?.('loading-inputs');
     const [catalog, nutrition] = await Promise.all([
       this.foods.enumerateNextMealCatalog(),
       this.nutrition.load(),
     ]);
     const now = new Date().toISOString();
+    const availableCount = catalog.manifest.entryKeys.length;
+    const total = availableCount + (catalog.missingCatalog?.foodCount ?? 0);
+    update({ total });
     const built = buildNextMealInputV1({
+      ...(profile.planningHistory
+        ? { historyMode: profile.planningHistory }
+        : {}),
+      useProvisionalLimits: profile.useProvisionalPlanningLimits === true,
       catalog,
       nutrition,
       foodRestrictions: profile.foodRestrictions,
       inventory: options.inventory,
+      ...(options.inventoryRevision === undefined
+        ? {}
+        : { inventoryRevision: options.inventoryRevision }),
       now,
       trackingStartedAt: profile.createdAt,
     });
-    if (built.status !== 'READY') return built;
-    onStage?.('ranking-catalog');
-    const computed = await this.compute(
-      built.request,
-      (progress) =>
-        onStage?.(
-          progress.phase === 'classifying'
-            ? 'classifying-catalog'
-            : 'scoring-catalog',
-          {
-            processed: progress.processed,
-            total: progress.total,
-            recommendedChunkSize: progress.recommendedChunkSize,
-          },
+    const missingAssets = () =>
+      complete({
+        status: 'NEEDS_INPUT',
+        reasonCodes: ['catalog-parts-missing'],
+      });
+    if (built.status !== 'READY')
+      return catalog.missingCatalog ? missingAssets() : complete(built);
+    update({
+      policyVersions: {
+        ...checkpoint.policyVersions,
+        ranking: built.request.planningPolicy.policyVersion,
+        hardConstraints:
+          built.request.planningPolicy.hardConstraintPolicyVersion,
+        objectiveHierarchy:
+          built.request.planningPolicy.objectiveHierarchyVersion,
+        uncertainty: built.request.planningPolicy.uncertaintyPolicyVersion,
+        terminalValue: built.request.planningPolicy.terminalValuePolicyVersion,
+        temporalPolicy: built.temporalPolicy.policyVersion,
+      },
+      inputFingerprint: await sha256Canonical(
+        canonicalizeJson(
+          JsonValueSchema.parse(
+            catalog.missingCatalog
+              ? {
+                  request: built.request,
+                  missingCatalog: catalog.missingCatalog,
+                }
+              : built.request,
+          ),
         ),
-      options.rankingChunkHints,
-    );
+      ),
+    });
+    onStage?.('ranking-catalog');
+    const compute = (request: NextMealRankingRequest, bounded: boolean) =>
+      this.compute(
+        request,
+        (progress) => {
+          if (!bounded) {
+            update({
+              phase: progress.phase,
+              processed: progress.processed,
+            });
+            if (performance.now() >= deadline)
+              throw new NextMealBudgetReached();
+          }
+          onStage?.(
+            progress.phase === 'classifying'
+              ? 'classifying-catalog'
+              : 'scoring-catalog',
+            {
+              processed: progress.processed,
+              total: progress.total,
+              recommendedChunkSize: progress.recommendedChunkSize,
+            },
+          );
+        },
+        options.rankingChunkHints,
+      );
+    const buildPartial = async (
+      reason: 'worker-budget-exhausted' | 'catalog-parts-missing',
+    ) => {
+      const fallback =
+        reason === 'catalog-parts-missing' ? missingAssets : searchLimit;
+      if (total < 2 || availableCount === 0) return fallback();
+      const entryKeys = built.request.candidates.manifest.entryKeys.slice(
+        0,
+        Math.min(PARTIAL_CANDIDATE_LIMIT, total - 1),
+      );
+      const scope = new Set(entryKeys);
+      const subset: NextMealRankingRequest = {
+        ...built.request,
+        candidates: {
+          ...built.request.candidates,
+          manifest: { entryKeys },
+          entries: built.request.candidates.entries.filter((entry) =>
+            scope.has(nextMealSourceKey(entry.reference)),
+          ),
+        },
+      };
+      const preview = await compute(subset, true);
+      if (preview.status !== 'APPROVED') return fallback();
+      const approved = reviewNextMealRankingV1(subset, preview.ranking);
+      if (
+        approved.status !== 'APPROVED' ||
+        approved.diagnosis.status !== 'READY'
+      )
+        return fallback();
+      const fresh = await this.withRepository(
+        async (repository, owner) =>
+          owner === profile.ownerSubjectId &&
+          before === (await this.freshnessHash(repository, owner)),
+      );
+      if (!fresh)
+        return complete({
+          status: 'NEEDS_INPUT',
+          reasonCodes: ['planning-inputs-changed'],
+        });
+      const explanations = new Map(
+        approved.explanations.map((explanation) => [
+          explanation.candidateKey,
+          explanation,
+        ]),
+      );
+      const ranked = approved.ranking.ranked.map(({ candidateKey }) => {
+        const evidence = explanations.get(candidateKey);
+        if (!evidence?.edibleGrams)
+          throw new TypeError(
+            'A partial result needs verified portion evidence.',
+          );
+        return {
+          candidateKey,
+          name: evidence.displayName,
+          edibleGrams: evidence.edibleGrams,
+        };
+      });
+      update({ phase: 'validating', processed: entryKeys.length });
+      return complete({
+        status: 'PARTIAL',
+        reasonCodes: [reason],
+        missingCount: total - entryKeys.length,
+        scope: {
+          evaluatedCandidateKeys: entryKeys,
+          ...(catalog.missingCatalog
+            ? {
+                missingCatalogParts: catalog.missingCatalog.partIndexes,
+                catalogReleaseId: catalog.missingCatalog.releaseId,
+              }
+            : {}),
+        },
+        ranked,
+      });
+    };
+    if (catalog.missingCatalog) return buildPartial('catalog-parts-missing');
+    let computed;
+    try {
+      computed = await compute(built.request, false);
+    } catch (cause) {
+      if (!(cause instanceof NextMealBudgetReached)) throw cause;
+      return buildPartial('worker-budget-exhausted');
+    }
+    update({
+      phase: 'validating',
+      processed: built.request.candidates.manifest.entryKeys.length,
+    });
     if (computed.status !== 'APPROVED')
       throw new TypeError(
         `Independent ranking validation failed: ${computed.reasonCodes.join(', ')}.`,
@@ -886,13 +1227,13 @@ export class BrowserPlanningStore {
     )
       throw new TypeError('The next-meal result failed independent review.');
     if (review.diagnosis.status !== 'READY')
-      return {
+      return complete({
         status: review.diagnosis.status,
         reasonCodes: review.diagnosis.conflictSet.reasonCodes,
         diagnosis: review.diagnosis,
-      };
+      });
     const compactResult = compactNextMealRankingResultV1(review.ranking);
-    const runId = crypto.randomUUID();
+    const { runId } = attempt;
     const problemId = crypto.randomUUID();
     const feedbackTrialId = crypto.randomUUID();
     const shadowComparisonId = crypto.randomUUID();
@@ -947,6 +1288,9 @@ export class BrowserPlanningStore {
       built.temporalPolicy,
     );
     onStage?.('saving-recommendation');
+    const resultHash = await sha256Canonical(
+      canonicalizeJson(JsonValueSchema.parse(compactResult)),
+    );
     await this.withRepository(async (repository, owner) => {
       if (
         owner !== profile.ownerSubjectId ||
@@ -969,9 +1313,7 @@ export class BrowserPlanningStore {
         validUntil,
         freshnessHash: before,
         inputHash: replayArtifact.expected.requestSha256,
-        resultHash: await sha256Canonical(
-          canonicalizeJson(JsonValueSchema.parse(compactResult)),
-        ),
+        resultHash,
         feedbackTrialId,
         shadowEvaluation: {
           comparisonId: shadowComparison.comparisonId,
@@ -1077,6 +1419,12 @@ export class BrowserPlanningStore {
             'calculated',
           ),
         ]);
+      await options.beforePublish?.();
+      if (before !== (await this.freshnessHash(repository, owner)))
+        throw new TypeError(
+          'Planning inputs changed. Request a fresh recommendation.',
+        );
+      update({ phase: 'publishing' });
       await repository.commit({
         commandId: `publish-next-meal:${runId}`,
         occurredAt: completedAt,
@@ -1088,9 +1436,11 @@ export class BrowserPlanningStore {
         ],
       });
       try {
+        const sequence = await repository.latestTransactionSequence();
+        if (before !== (await this.freshnessHash(repository, owner))) return;
         await savePlanningView(indexedDB, {
           owner,
-          sequence: await repository.latestTransactionSequence(),
+          sequence,
           activeReleaseId: await this.foods.activeCatalogRelease(),
           snapshot: projectPlanningSnapshot({
             run,
@@ -1103,7 +1453,7 @@ export class BrowserPlanningStore {
         // The canonical run remains valid; a later load can rebuild this view.
       }
     });
-    return { status: 'READY', runId };
+    return complete({ status: 'READY', resultHash });
   }
 
   public async load(): Promise<LocalPlanningSnapshotV1> {
@@ -1191,7 +1541,9 @@ export class BrowserPlanningStore {
             b.selectedAt.localeCompare(a.selectedAt) ||
             b.intentionId.localeCompare(a.intentionId),
         );
-      const intention = currentIntentions[0] ?? null;
+      const latestIntention = currentIntentions[0];
+      const intention =
+        latestIntention && !latestIntention.clearedAt ? latestIntention : null;
       if (
         intention &&
         (!run.result.ranked.some(
@@ -1372,12 +1724,46 @@ export class BrowserPlanningStore {
     return (await this.selectIntention(runId, candidateKey)).intentionId;
   }
 
-  public async logAsEaten(options: {
-    readonly intentionId: string;
-    readonly mealType: SaveMealInput['mealType'];
-    readonly occurredAt: string;
-    readonly edibleGrams: string;
-  }): Promise<string> {
+  public async clearIntention(intentionId: string): Promise<void> {
+    const owner = (await this.onboarding.load())?.ownerSubjectId;
+    if (!owner) throw new TypeError('Complete the starting profile first.');
+    if (!navigator.locks)
+      throw new TypeError('A secure browser context is required.');
+    await navigator.locks.request(
+      `nutrixx:planning:${owner}`,
+      { mode: 'exclusive' },
+      async () => {
+        const snapshot = await this.load();
+        const intention = snapshot.intention;
+        if (intention?.intentionId !== intentionId || snapshot.loggedMealId)
+          throw new TypeError('This selection is no longer active.');
+        await this.withRepository(async (repository, currentOwner) => {
+          const previous = await repository.getById(intentionId);
+          if (!previous || previous.subjectId !== currentOwner)
+            throw new TypeError('This selection is no longer available.');
+          const clearedAt = new Date().toISOString();
+          const { integrity: _integrity, ...record } = previous;
+          const updated = await sealCanonicalRecordV1(
+            {
+              ...record,
+              logicalVersion: record.logicalVersion + 1,
+              updatedAt: clearedAt,
+              provenance: { ...record.provenance, recordedAt: clearedAt },
+              payload: JsonValueSchema.parse({ ...intention, clearedAt }),
+            },
+            sha256Canonical,
+          );
+          await repository.commit({
+            commandId: `clear-next-meal:${intentionId}`,
+            occurredAt: clearedAt,
+            mutations: [{ kind: 'put', record: updated }],
+          });
+        });
+      },
+    );
+  }
+
+  public async logAsEaten(options: LogNextMealInput): Promise<string> {
     const owner = (await this.onboarding.load())?.ownerSubjectId;
     if (!owner) throw new TypeError('Complete the starting profile first.');
     if (!navigator.locks)
@@ -1423,13 +1809,9 @@ export class BrowserPlanningStore {
             'Confirm a positive edible quantity for the selected food.',
           );
         const occurredAt = Date.parse(options.occurredAt);
-        if (
-          !Number.isFinite(occurredAt) ||
-          occurredAt < Date.parse(snapshot.intention.selectedAt) ||
-          occurredAt > Date.now()
-        )
+        if (!Number.isFinite(occurredAt) || occurredAt > Date.now())
           throw new TypeError(
-            'The consumption time must follow selection and remain current.',
+            'Confirm a valid consumption time at or before now.',
           );
         if (
           !nextMealIsCurrentV1(
@@ -1439,7 +1821,7 @@ export class BrowserPlanningStore {
           )
         )
           throw new TypeError('Refresh the expired recommendation first.');
-        const choice: FoodChoice = {
+        const choice: FoodChoice = options.actualChoice ?? {
           key: row.candidateKey,
           name: candidate.displayName,
           description: candidate.displayName,

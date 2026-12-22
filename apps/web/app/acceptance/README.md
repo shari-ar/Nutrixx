@@ -9,4 +9,9 @@ The `.dev` page extension is enabled only by the development Next.js build.
 Production builds contain neither route nor implementation. Named
 browser/device reports remain private until release sign-off.
 
+`/acceptance?run-active` uses the locally served active catalog transfer
+package. It records the installed release and times recommendation creation
+and reopening separately. Run it in a fresh profile; the benchmark checks
+for an existing profile before writing test data.
+
 [Web application routes](../README.md) · [Development catalog fixture](catalog/README.md) · [View page.dev.tsx](page.dev.tsx)

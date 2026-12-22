@@ -2,6 +2,7 @@ import * as z from 'zod';
 
 import {
   CanonicalCodeSchema,
+  NonnegativeCanonicalDecimalSchema,
   UnitV1Schema,
   UtcInstantSchema,
 } from '@nutrixx/canonical-schema';
@@ -46,6 +47,9 @@ export const NextMealTemporalPolicyRuleV1Schema = z
     unit: UnitV1Schema,
     sourceScope: CanonicalCodeSchema,
     window: WindowSchema,
+    elapsedWindowTargetAmount: NonnegativeCanonicalDecimalSchema.max(64)
+      .refine((value) => value !== '0')
+      .optional(),
     aggregation: z.enum(['sum', 'mean-per-nutrition-day']),
     minimumKnownMeals: z.int().nonnegative(),
     earlyHistoryTreatment: z.enum(['provisional-comparison', 'omit-rule']),
@@ -54,6 +58,17 @@ export const NextMealTemporalPolicyRuleV1Schema = z
     limitations: z.string().min(1).max(1000),
   })
   .superRefine((rule, context) => {
+    if (
+      (rule.window.basis === 'elapsed-time') !==
+      (rule.elapsedWindowTargetAmount !== undefined)
+    ) {
+      context.addIssue({
+        code: 'custom',
+        path: ['elapsedWindowTargetAmount'],
+        message:
+          'Elapsed-time comparisons require a source-backed amount for the exact window.',
+      });
+    }
     if (rule.window.basis === 'elapsed-time' && rule.aggregation !== 'sum') {
       context.addIssue({
         code: 'custom',

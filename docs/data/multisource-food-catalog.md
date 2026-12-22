@@ -1,15 +1,21 @@
 # Multi-source food catalog
 
-| Field         | Value                                |
-| ------------- | ------------------------------------ |
-| Status        | Integrated local reference release   |
-| Release       | `food-catalog-us-ca-au-uk-fr-2026.3` |
-| Owner         | Nutrixx Data                         |
-| Last reviewed | 2026-10-25                           |
+| Field         | Value                             |
+| ------------- | --------------------------------- |
+| Status        | Catalog integration specification |
+| Owner         | Nutrixx Data                      |
+| Last reviewed | 2026-10-25                        |
 
 ## Source order and numeric lineage
 
-The active release combines the existing USDA FoodData Central catalog, Canadian Nutrient File 2026, Australian Food Composition Database Release 3, the United Kingdom's CoFID 2021, and France's Ciqual 2025. A future Nutrixx-reviewed claim enters through the existing reference proposal, review, replay, and publication workflow. Each known numeric observation carries its own source ID, source record ID, source nutrient identity, provider, dataset, release, and retrieval time. Ciqual observations also retain the native confidence code and a reference to the underlying cited source. The food-detail view displays that observation-level origin.
+The catalog integrates USDA FoodData Central, the Canadian Nutrient File,
+the Australian Food Composition Database, the United Kingdom's CoFID, and
+France's Ciqual. Nutrixx-reviewed claims enter through the reference proposal,
+review, replay, and publication workflow. Each known numeric observation
+carries its own source ID, source record ID, source nutrient identity,
+provider, dataset, release, and retrieval time. Ciqual observations also
+retain the native confidence code and a reference to the underlying cited
+source. The food-detail view displays that observation-level origin.
 
 The merge keeps each known USDA food-component value. A Canadian value fills a gap when the CNF USDA NDB crosswalk identifies one matching USDA food, or when a reviewed identity group identifies the same food. An Australian value fills a gap when an AFCD record explicitly cites one FDC ID and is marked as borrowed, or when a reviewed identity group identifies the same food. Exact normalized food descriptions converge automatically across every current and future provider. Preparation state, edible part, and other identity-bearing description terms preserve distinct foods.
 
@@ -27,17 +33,12 @@ CNF assumed-zero and low-confidence source codes are excluded from this integrat
 
 ## Coverage comparison
 
-The comparison measures known food-component pairs across the 112 recognized components. Its original-food column keeps the same 8,156 USDA foods in the denominator, making the effect of gap filling directly comparable. The whole-catalog column also includes newly added foods.
-
-| Stage            |  Foods | Known pairs | Whole-catalog coverage | Original-food coverage |
-| ---------------- | -----: | ----------: | ---------------------: | ---------------------: |
-| USDA baseline    |  8,156 |     417,229 |                 45.68% |                 45.68% |
-| + CNF 2026       | 10,215 |     509,998 |                 44.58% |                 46.06% |
-| + AFCD Release 3 | 11,743 |     560,128 |                 42.59% |                 46.08% |
-| + CoFID 2021     | 14,571 |     663,187 |                 40.64% |                 46.09% |
-| + Ciqual 2025    | 17,742 |     757,099 |                 38.10% |                 46.10% |
-
-The integration adds 339,870 known pairs. Whole-catalog coverage reaches 38.10% across 17,742 canonical foods. Reviewed and exact identity reconciliation consolidates source records while preserving observation-level provenance; the exact-signature pass identifies 230 shared food groups and removes 264 duplicate catalog records. Original USDA-food coverage reaches 46.10%. The internal Data Quality Radar exposes composition gaps and a separate, nonblocking Food Identity Review list.
+Measure known food-component pairs against the recognized component registry.
+Keep the original USDA cohort and component set fixed to compare gap filling,
+and report whole-catalog coverage separately to include newly added foods.
+Record counts, coverage, and identity reconciliation results in the report
+for the measured release. The internal Data Quality Radar exposes composition
+gaps and a separate, nonblocking Food Identity Review list.
 
 ## Reproduction and delivery
 

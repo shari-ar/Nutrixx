@@ -25,7 +25,15 @@ export interface StartingProfileFormValues {
   readonly physiologicalReference: 'female' | 'male' | 'unsure';
   readonly primaryGoal: 'maintain' | 'lose' | 'gain';
   readonly foodRestrictions: readonly string[];
+  readonly planningEligibility?: NonNullable<
+    StartingProfileV1['planningEligibility']
+  >;
 }
+
+type PlanningPreferences = Pick<
+  StartingProfileV1,
+  'planningEligibility' | 'planningHistory' | 'useProvisionalPlanningLimits'
+>;
 
 interface OnboardingLocator {
   readonly profileId: string;
@@ -178,11 +186,43 @@ export class BrowserOnboardingStore {
         physiologicalReference: values.physiologicalReference,
         primaryGoal: values.primaryGoal,
         foodRestrictions: [...values.foodRestrictions],
+        ...(values.planningEligibility
+          ? { planningEligibility: values.planningEligibility }
+          : {}),
         timeZone: existing?.timeZone ?? this.dependencies.timeZone(),
         adultConfirmedAt: existing?.adultConfirmedAt ?? savedAt,
         savedAt,
       });
       return result.profile;
+    });
+  }
+
+  public async savePlanningPreferences(
+    preferences: Required<PlanningPreferences> &
+      Pick<StartingProfileV1, 'ageYears'>,
+    expectedRevision: number,
+  ): Promise<StartingProfileV1> {
+    const locator = this.readLocator();
+    if (!locator) throw new TypeError('Complete your starting profile first.');
+    return this.withService(async (service) => {
+      const current = await service.get(locator.profileId);
+      if (!current || current.revision !== expectedRevision)
+        throw new TypeError(
+          'The profile changed. Reopen Settings and try again.',
+        );
+      const {
+        revision: _revision,
+        createdAt: _createdAt,
+        updatedAt: _updatedAt,
+        ...fields
+      } = current;
+      return (
+        await service.save({
+          ...fields,
+          ...preferences,
+          savedAt: this.dependencies.now(),
+        })
+      ).profile;
     });
   }
 }

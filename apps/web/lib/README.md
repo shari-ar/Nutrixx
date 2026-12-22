@@ -88,7 +88,8 @@ as fixed product examples.
 accepted meals within each cited temporal-rule window, applicable reference
 targets, and optional inventory. It applies the versioned temporal-policy
 contract, keeps short-history qualification with the frozen run, and uses the
-published daily-reference horizon until additional sourced rules are released.
+[interim rolling 24-hour baseline](../../../docs/decisions/ADR-0016-history-aware-next-meal-constraints.md#interim-24-hour-lookback)
+for comparisons against daily reference targets.
 `browser-planning.ts` delegates recommendation creation and saved-run loading
 to the browser worker. `browser-planning-core.ts` owns the local recommendation,
 selection, data and time freshness, independent review, persistence, and the
@@ -96,6 +97,24 @@ explicit actual-consumption handoff to the meal ledger. The core runs inside
 the worker for creation and loading. After independent review, the persisted
 ranking contains only each candidate key, exact score, and rank; actionable
 portion data and scientific details remain in the separately verified evidence.
+`next-meal-catalog.ts` groups records for each food in one pass while
+preserving input order. The [Stage 4 acceptance protocol](../../../docs/quality/stage-4-local-planning-acceptance.md#exit-criteria)
+defines how to verify the complete ranking.
+The [onboarding store](browser-onboarding.ts) saves eligibility and Planning
+preferences as a profile revision. The [input builder](next-meal-input.ts)
+freezes the chosen lookback and applicable daily limits for independent review
+and replay. See the [next-meal contract](../../../docs/engines/next-meal-contract.md).
+The [planning core](browser-planning-core.ts) distinguishes undisclosed
+eligibility from a declared out-of-scope profile in its outcome. The
+[workspace guidance](../components/planning-guidance.ts) presents the reason
+and links to settings.
+Clearing a selection revises its intention under the planning lock. Actual
+meal logging keeps the chosen food or recipe and consumption time separate
+from the proposed item and selection time. See the
+[next-meal lifecycle](../../../docs/decisions/ADR-0018-next-meal-lifecycle-and-inventory.md).
+The planning store saves explicitly confirmed personal inventory as a separate
+local revision. The request builder freezes that revision and its expiration
+instants for restricted ranking and replay.
 A run expires after 15 minutes or an
 earlier applicable temporal boundary. `next-meal-preparation-client.ts` carries
 only compact outcomes across the UI boundary. Each serialized operation owns a
@@ -158,6 +177,15 @@ status, feasible-set, recommendation, order, top-k, and rank-delta evidence
 under primary-only publication authority.
 See the
 [Free next-meal contract](../../../docs/engines/next-meal-contract.md).
+The [outcome contract](next-meal-outcome.ts) links request and run identities
+to results and progress. The [worker client](next-meal-preparation-client.ts)
+returns a typed cancellation or search limit with its last checkpoint.
+Bounded previews are independently validated and remain display-only.
+The [restriction mapper](next-meal-restrictions.ts) freezes exact profile
+exclusions and supported allergen labels into the
+[Planning contract](../../../docs/engines/next-meal-contract.md#catalog-classification-and-ranking).
+The input builder requires a separately sourced target amount for an elapsed
+window; the bundled policy uses daily references.
 `next-meal-acceptance-fixture.ts` pins the adult request and catalog digest
 shared by the isolated full-catalog Node audit and development-browser
 measurement. `next-meal-acceptance-client.dev.ts` is the development-only

@@ -51,18 +51,12 @@ node packages/food-knowledge/verify-food-catalog-release.mjs \
   <output-directory>/food-catalog-usda-2026-04-30.1.receipt.json
 ```
 
-The Foods route accepts the verified `.json` or `.json.gz` artifact, validates
-the manifest and hashes before activation, and keeps the active release in the
-reference-data cache rather than the user-data store.
-
-The documentation deployment publishes the approved release at the same-origin
-`/catalog/` path. DevContainer startup retrieves that immutable artifact into
-the ignored Web runtime directory. A person explicitly installs the artifact
-into browser-local reference storage, with visible download and storage impact.
+For the supported installation path and integrity checks, see the
+[catalog delivery specification](multisource-food-catalog.md#catalog-v2-browser-installation).
 
 ## Evidence boundary
 
-This release provides reproducible technical evidence for source rights,
-normalization, structural integrity, and browser installation. Coverage-corpus
-review and moderated task-time and assistive-technology evaluation remain
-release evidence activities under the Stage 2 acceptance protocol.
+This record identifies the release, its sources, its normalization, and how to
+reproduce and verify the artifact. The
+[Stage 2 acceptance protocol](../quality/stage-2-local-ledger-acceptance.md)
+defines the separate coverage, usability, and accessibility checks.

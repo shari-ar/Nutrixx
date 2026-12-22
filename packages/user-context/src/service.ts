@@ -76,6 +76,29 @@ export class StartingProfileServiceV1 {
       physiologicalReference: command.physiologicalReference,
       primaryGoal: command.primaryGoal,
       foodRestrictions: command.foodRestrictions,
+      ...((command.planningEligibility ??
+        existing?.payload.planningEligibility) !== undefined
+        ? {
+            planningEligibility:
+              command.planningEligibility ??
+              existing?.payload.planningEligibility,
+          }
+        : {}),
+      ...((command.planningHistory ?? existing?.payload.planningHistory) !==
+      undefined
+        ? {
+            planningHistory:
+              command.planningHistory ?? existing?.payload.planningHistory,
+          }
+        : {}),
+      ...((command.useProvisionalPlanningLimits ??
+        existing?.payload.useProvisionalPlanningLimits) !== undefined
+        ? {
+            useProvisionalPlanningLimits:
+              command.useProvisionalPlanningLimits ??
+              existing?.payload.useProvisionalPlanningLimits,
+          }
+        : {}),
       timeZone: command.timeZone,
       adultConfirmedAt: command.adultConfirmedAt,
       createdAt: existing?.payload.createdAt ?? command.savedAt,

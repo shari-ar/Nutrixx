@@ -144,6 +144,12 @@ export const NextMealCandidateRequestSchema = z
       recipeIds: z.array(CanonicalIdSchema),
       ingredientFoodIds: z.array(CanonicalIdSchema),
       allergenCodes: z.array(CanonicalCodeSchema),
+      exactCandidates: z
+        .strictObject({
+          foodIds: z.array(CanonicalIdSchema),
+          recipeIds: z.array(CanonicalIdSchema),
+        })
+        .optional(),
     }),
     inventory: z.discriminatedUnion('mode', [
       z.strictObject({ mode: z.literal('ALL_CATALOG') }),
@@ -334,11 +340,16 @@ function excludes(
 ): string | null {
   const excluded = request.exclusions;
   const reference = candidate.reference;
-  if (reference.kind === 'food' && excluded.foodIds.includes(reference.foodId))
+  if (
+    reference.kind === 'food' &&
+    (excluded.foodIds.includes(reference.foodId) ||
+      excluded.exactCandidates?.foodIds.includes(reference.foodId))
+  )
     return 'excluded-food';
   if (
     reference.kind === 'recipe' &&
-    excluded.recipeIds.includes(reference.recipeId)
+    (excluded.recipeIds.includes(reference.recipeId) ||
+      excluded.exactCandidates?.recipeIds.includes(reference.recipeId))
   )
     return 'excluded-recipe';
   if (

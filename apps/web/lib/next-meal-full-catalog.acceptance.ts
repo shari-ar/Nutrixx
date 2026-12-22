@@ -12,6 +12,8 @@ import {
 } from '@nutrixx/optimizer-engine';
 import { expect, it } from 'vitest';
 
+import { ACTIVE_FOOD_CATALOG } from '../config/active-food-catalog';
+
 import {
   STAGE_4_ACCEPTANCE_INSTANT,
   STAGE_4_CATALOG_PATH,
@@ -27,12 +29,19 @@ const root = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
   '../../..',
 );
+const active = process.env['NUTRIXX_ACCEPTANCE_ACTIVE'] === '1';
 const artifactPath = path.join(
   root,
   'apps/web/public',
-  STAGE_4_CATALOG_PATH.slice(1),
+  active
+    ? `catalog/${ACTIVE_FOOD_CATALOG.artifactName}`
+    : STAGE_4_CATALOG_PATH.slice(1),
 );
-const reportPath = path.join(root, '.temp/stage-4-acceptance/report.json');
+const reportPath = path.join(
+  root,
+  '.temp/stage-4-acceptance',
+  active ? 'active-report.json' : 'report.json',
+);
 
 it('audits the pinned full catalog and sparse-evidence behavior without network access', async () => {
   const timings: Record<string, number> = {};
@@ -41,13 +50,16 @@ it('audits the pinned full catalog and sparse-evidence behavior without network 
   const artifactSha256 = createHash('sha256')
     .update(Uint8Array.from(compressed))
     .digest('hex');
-  expect(artifactSha256).toBe(STAGE_4_CATALOG_SHA256);
+  expect(artifactSha256).toBe(
+    active ? ACTIVE_FOOD_CATALOG.artifactSha256 : STAGE_4_CATALOG_SHA256,
+  );
   const release = JSON.parse(gunzipSync(compressed).toString('utf8')) as {
     releaseId: string;
     manifest: unknown;
     payload: FoodCatalogPayloadV1;
   };
   const manifest = FoodCatalogManifestV1Schema.parse(release.manifest);
+  if (active) expect(manifest.releaseId).toBe(ACTIVE_FOOD_CATALOG.releaseId);
   expect(release.releaseId).toBe(manifest.releaseId);
   expect(release.payload.foods).toHaveLength(manifest.counts.foods);
   expect(release.payload.portions).toHaveLength(manifest.counts.portions);
@@ -94,10 +106,12 @@ it('audits the pinned full catalog and sparse-evidence behavior without network 
       [...ranking.ranked, ...ranking.unranked].map((row) => row.candidateKey),
     ).size,
   ).toBe(ranking.total);
-  expect(rankNextMealCandidatesV1(built.request)).toEqual(ranking);
-  const deterministicResultSha256 = createHash('sha256')
-    .update(JSON.stringify(ranking))
-    .digest('hex');
+  const sortedDigest = (value: typeof ranking) =>
+    createHash('sha256').update(JSON.stringify(value)).digest('hex');
+  const deterministicResultSha256 = sortedDigest(ranking);
+  expect(sortedDigest(rankNextMealCandidatesV1(built.request))).toBe(
+    deterministicResultSha256,
+  );
 
   const knownIron = catalog.entries.find(
     (entry) =>

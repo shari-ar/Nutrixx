@@ -176,7 +176,9 @@ function constraintDefinitions(
     ...(request.candidates.exclusions.foodIds.length +
       request.candidates.exclusions.recipeIds.length +
       request.candidates.exclusions.ingredientFoodIds.length +
-      request.candidates.exclusions.allergenCodes.length >
+      request.candidates.exclusions.allergenCodes.length +
+      (request.candidates.exclusions.exactCandidates?.foodIds.length ?? 0) +
+      (request.candidates.exclusions.exactCandidates?.recipeIds.length ?? 0) >
     0
       ? [
           {

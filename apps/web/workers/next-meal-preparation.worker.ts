@@ -22,9 +22,11 @@ import type {
   NextMealPreparationResultV1,
 } from '../lib/next-meal-preparation-client';
 
+let confirmPublication: (() => void) | undefined;
+
 async function prepare(
   request: NextMealPreparationRequestV1,
-  report: (progress: NextMealPreparationProgressV1) => void,
+  report: (progress: NextMealPreparationMessageV1) => void,
 ): Promise<NextMealPreparationResultV1> {
   if (request.kind === 'LOCAL_RECOMMENDATION') {
     const onboarding = { load: async () => request.profile };
@@ -55,6 +57,17 @@ async function prepare(
       result: await planning.createRecommendation(
         {
           inventory: request.inventory,
+          ...(request.inventoryRevision === undefined
+            ? {}
+            : { inventoryRevision: request.inventoryRevision }),
+          attempt: request.attempt,
+          onCheckpoint: (checkpoint) =>
+            report({ status: 'CHECKPOINT', checkpoint }),
+          beforePublish: () =>
+            new Promise<void>((resolve) => {
+              confirmPublication = resolve;
+              report({ status: 'PUBLISH' });
+            }),
           ...(request.rankingChunkHints
             ? { rankingChunkHints: request.rankingChunkHints }
             : {}),
@@ -241,24 +254,13 @@ async function prepare(
       sequence === (await repository.latestTransactionSequence()) &&
       activeReleaseId === (await foods.activeCatalogRelease())
     ) {
-      const projected = cached;
-      const run = projected.run;
-      try {
-        await savePlanningView(indexedDB, {
-          owner: request.profile.ownerSubjectId,
-          sequence,
-          activeReleaseId,
-          snapshot: projected,
-        });
-      } catch {
-        // A disposable view can always be rebuilt from the canonical run.
-      }
+      const run = cached.run;
       return {
         status: 'SNAPSHOT',
         snapshot: {
-          ...projected,
+          ...cached,
           fresh:
-            projected.fresh &&
+            cached.fresh &&
             run !== null &&
             nextMealIsCurrentV1(
               run.input.candidates.requestedAt,
@@ -270,6 +272,7 @@ async function prepare(
     }
     const before = await repository.latestTransactionSequence();
     const full = await planning.load();
+    const snapshot = projectPlanningSnapshot(full);
     const after = await repository.latestTransactionSequence();
     if (before === after) {
       try {
@@ -277,33 +280,71 @@ async function prepare(
           owner: request.profile.ownerSubjectId,
           sequence: after,
           activeReleaseId: await foods.activeCatalogRelease(),
-          snapshot: projectPlanningSnapshot(full),
+          snapshot,
         });
       } catch {
         // A disposable view can always be rebuilt from the canonical run.
       }
     }
-    return { status: 'SNAPSHOT', snapshot: projectPlanningSnapshot(full) };
+    return { status: 'SNAPSHOT', snapshot };
   } finally {
     await repository.close();
   }
 }
 
 const scope = globalThis as unknown as {
-  onmessage: (event: MessageEvent<NextMealPreparationRequestV1>) => void;
+  onmessage: (
+    event: MessageEvent<NextMealPreparationRequestV1 | 'PUBLISH'>,
+  ) => void;
   postMessage: (result: NextMealPreparationMessageV1) => void;
 };
 
+function failureReason(
+  stage: NextMealPreparationProgressV1['stage'] | undefined,
+  error: unknown,
+): string {
+  if (error instanceof Error && error.message.includes('HTTP 403'))
+    return 'http-403';
+  if (error instanceof DOMException && error.name === 'QuotaExceededError')
+    return 'local-storage-full';
+  switch (stage) {
+    case 'loading-planning-inputs':
+      return 'planning-inputs-unreadable';
+    case 'ranking-catalog':
+    case 'classifying-catalog':
+    case 'scoring-catalog':
+      return 'catalog-ranking-failed';
+    case 'solving-shadow-milp':
+      return 'planning-review-failed';
+    case 'clearing-prior-run':
+    case 'saving-recommendation':
+    case 'publishing-recommendation':
+      return 'recommendation-write-failed';
+    case 'validating-selection':
+    case 'saving-selection':
+    case 'preparing-meal-form':
+    case undefined:
+      return 'preparation-error';
+  }
+}
+
 scope.onmessage = (event) => {
-  void prepare(event.data, (progress) => scope.postMessage(progress)).then(
+  if (event.data === 'PUBLISH') {
+    confirmPublication?.();
+    confirmPublication = undefined;
+    return;
+  }
+  let stage: NextMealPreparationProgressV1['stage'] | undefined;
+  void prepare(event.data, (progress) => {
+    if (progress.status === 'PROGRESS') stage = progress.stage;
+    if (progress.status === 'PUBLISH') stage = 'publishing-recommendation';
+    scope.postMessage(progress);
+  }).then(
     (result) => scope.postMessage(result),
     (error: unknown) =>
       scope.postMessage({
         status: 'FAILED',
-        reasonCode:
-          error instanceof Error && error.message.includes('HTTP 403')
-            ? 'http-403'
-            : 'preparation-error',
+        reasonCode: failureReason(stage, error),
       }),
   );
 };

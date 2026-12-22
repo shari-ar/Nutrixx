@@ -23,6 +23,19 @@ const StartingProfileFieldsV1Schema = z.strictObject({
   physiologicalReference: z.enum(['female', 'male', 'unsure']),
   primaryGoal: z.enum(['maintain', 'lose', 'gain']),
   foodRestrictions: z.array(z.string().trim().min(1).max(200)).max(20),
+  planningEligibility: z
+    .enum([
+      'general-wellness',
+      'pregnancy',
+      'lactation',
+      'higher-risk',
+      'undisclosed',
+    ])
+    .optional(),
+  planningHistory: z
+    .enum(['rolling-24h', 'today', 'weighted-three-days'])
+    .optional(),
+  useProvisionalPlanningLimits: z.boolean().optional(),
   timeZone: IanaTimeZoneSchema,
   adultConfirmedAt: UtcInstantSchema,
 });

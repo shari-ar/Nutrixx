@@ -1,5 +1,12 @@
 # Settings Route
 
+The [meal planning panel](planning-settings-panel.tsx) edits the local profile's
+age and eligibility answer, the target lookback, and opt-in use of provisional
+upper limits. The three lookbacks are the last 24 hours, today, and today plus
+the previous two nutrition days weighted at 100%, 50%, and 25%. Saving a
+profile revision makes existing recommendations stale. See the
+[next-meal contract](../../../../docs/engines/next-meal-contract.md).
+
 This route owns browser storage status and recovery controls for Local authority.
 It displays retention and capacity honestly, requests persistence only after a
 user action, downloads internally verified exports, and requires a destructive

@@ -14,6 +14,11 @@ import type { CurrentRecipeV1 } from '@nutrixx/recipe-knowledge';
 export interface NextMealCatalogSnapshot {
   readonly manifest: { readonly entryKeys: readonly string[] };
   readonly entries: readonly NextMealCandidateSource[];
+  readonly missingCatalog?: {
+    readonly releaseId: string;
+    readonly partIndexes: readonly number[];
+    readonly foodCount: number;
+  };
 }
 
 export interface NextMealCatalogSources {
@@ -41,15 +46,25 @@ export function mapCatalogFoods(
   releaseId: string,
   payload: FoodCatalogPayloadV1,
 ): readonly NextMealCandidateSource[] {
-  const portions = new Map<string, FoodCatalogPayloadV1['portions']>();
-  const composition = new Map<string, FoodCatalogPayloadV1['composition']>();
+  const portions = new Map<
+    string,
+    FoodCatalogPayloadV1['portions'][number][]
+  >();
+  const composition = new Map<
+    string,
+    FoodCatalogPayloadV1['composition'][number][]
+  >();
   for (const portion of payload.portions) {
     const key = `${portion.foodId}:${portion.foodRevision}`;
-    portions.set(key, [...(portions.get(key) ?? []), portion]);
+    const group = portions.get(key);
+    if (group) group.push(portion);
+    else portions.set(key, [portion]);
   }
   for (const observation of payload.composition) {
     const key = `${observation.foodId}:${observation.foodRevision}`;
-    composition.set(key, [...(composition.get(key) ?? []), observation]);
+    const group = composition.get(key);
+    if (group) group.push(observation);
+    else composition.set(key, [observation]);
   }
   const sources = new Map(
     payload.sources.map((source) => [source.sourceId, source]),

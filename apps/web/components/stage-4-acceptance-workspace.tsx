@@ -2,10 +2,12 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 
+import { ACTIVE_FOOD_CATALOG } from '@/config/active-food-catalog';
 import { BrowserNutritionStateStore } from '@/lib/browser-nutrition-state';
 import { BrowserOnboardingStore } from '@/lib/browser-onboarding';
 import { BrowserPlanningStore } from '@/lib/browser-planning';
 import { BrowserStageTwoStore } from '@/lib/browser-stage-two';
+import { installStaticCatalog } from '@/lib/catalog-transfer';
 import { measureNextMealAcceptanceInWorker } from '@/lib/next-meal-acceptance-client.dev';
 import { STAGE_4_CATALOG_SHA256 } from '@/lib/next-meal-acceptance-fixture';
 
@@ -64,8 +66,13 @@ async function measure(signal: AbortSignal): Promise<object> {
   }
 }
 
-async function measureLocalJourney(signal: AbortSignal): Promise<object> {
+async function measureLocalJourney(
+  signal: AbortSignal,
+  useActiveCatalog: boolean,
+): Promise<object> {
   const onboarding = new BrowserOnboardingStore();
+  if (await onboarding.load())
+    throw new TypeError('Use a fresh browser profile for this benchmark.');
   await onboarding.save({
     ageYears: 30,
     heightCentimeters: '170',
@@ -75,17 +82,34 @@ async function measureLocalJourney(signal: AbortSignal): Promise<object> {
     foodRestrictions: [],
   });
   await new BrowserNutritionStateStore().selectMarket('US');
-  const response = await fetch('/acceptance/catalog', {
-    cache: 'no-store',
-    signal,
-  });
-  if (!response.ok) throw new TypeError(`Catalog HTTP ${response.status}.`);
-  const artifact = new File([await response.arrayBuffer()], 'catalog.json.gz', {
-    type: 'application/gzip',
-  });
+  const foods = new BrowserStageTwoStore();
+  if (useActiveCatalog) {
+    await installStaticCatalog(
+      ACTIVE_FOOD_CATALOG,
+      signal,
+      () => undefined,
+      () => Promise.resolve(),
+    );
+  } else {
+    const response = await fetch('/acceptance/catalog', {
+      cache: 'no-store',
+      signal,
+    });
+    if (!response.ok) throw new TypeError(`Catalog HTTP ${response.status}.`);
+    const artifact = new File(
+      [await response.arrayBuffer()],
+      'catalog.json.gz',
+      {
+        type: 'application/gzip',
+      },
+    );
+    signal.throwIfAborted();
+    await foods.installCatalog(artifact);
+  }
   signal.throwIfAborted();
-  await new BrowserStageTwoStore().installCatalog(artifact);
-  signal.throwIfAborted();
+  const catalogReleaseId = await foods.activeCatalogRelease();
+  if (useActiveCatalog && catalogReleaseId !== ACTIVE_FOOD_CATALOG.releaseId)
+    throw new TypeError('The benchmark did not install the active release.');
 
   let lastTick = performance.now();
   let phase: 'create' | 'load' = 'create';
@@ -98,15 +122,18 @@ async function measureLocalJourney(signal: AbortSignal): Promise<object> {
   const planning = new BrowserPlanningStore();
   try {
     let started = performance.now();
+    let lastStage = 'worker-start';
     const created = await planning.createRecommendation(
       { inventory: null },
-      undefined,
+      (progress) => {
+        lastStage = progress.message;
+      },
       signal,
     );
     const createMs = Math.round(performance.now() - started);
     if (created.status !== 'READY')
       throw new TypeError(
-        `Local input needs ${created.reasonCodes.join(', ')}.`,
+        `Local ranking returned ${created.status}: ${created.reasonCodes.join(', ')}. Last stage: ${lastStage}`,
       );
     phase = 'load';
     started = performance.now();
@@ -119,6 +146,7 @@ async function measureLocalJourney(signal: AbortSignal): Promise<object> {
       evaluatedAt: new Date().toISOString(),
       browser: navigator.userAgent,
       journey: 'temporary-profile-installed-catalog-create-and-reload',
+      catalogReleaseId,
       catalogEntries: snapshot.run.result.total,
       comparable: snapshot.run.result.counts.COMPARABLE,
       createMs,
@@ -146,9 +174,10 @@ export function Stage4AcceptanceWorkspace() {
     activeController.current = controller;
     setRunning(true);
     setError(null);
-    const local = new URLSearchParams(window.location.search).has('run-local');
-    (local
-      ? measureLocalJourney(controller.signal)
+    const params = new URLSearchParams(window.location.search);
+    const active = params.has('run-active');
+    (active || params.has('run-local')
+      ? measureLocalJourney(controller.signal, active)
       : measure(controller.signal)
     ).then(
       (report) => {
@@ -182,7 +211,12 @@ export function Stage4AcceptanceWorkspace() {
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
-    if (!params.has('run') && !params.has('run-local')) return;
+    if (
+      !params.has('run') &&
+      !params.has('run-local') &&
+      !params.has('run-active')
+    )
+      return;
     const timer = window.setTimeout(start, 1_500);
     return () => window.clearTimeout(timer);
   }, [start]);

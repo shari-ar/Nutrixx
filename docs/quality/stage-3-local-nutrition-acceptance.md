@@ -2,7 +2,7 @@
 
 | Field         | Value                                                       |
 | ------------- | ----------------------------------------------------------- |
-| Status        | Automated evidence implemented; human evaluation pending    |
+| Status        | Release acceptance protocol                                 |
 | Audience      | Product, nutrition science, engineering, quality, usability |
 | Owner         | Nutrixx Quality                                             |
 | Last reviewed | 2026-10-11                                                  |
@@ -48,7 +48,8 @@ npm run test --workspace @nutrixx/web -- lib/browser-nutrition-state.test.ts com
 
 The root `npm run check` gate covers formatting, lint, types, the full test
 suite, and production builds. Record the commit, policy release ID, catalog
-release ID, browser version, and exact test output with every candidate.
+release ID, browser version, and exact test output with each candidate's
+release evidence.
 
 ## Human comprehension evaluation
 
@@ -77,5 +78,4 @@ supporting evidence, rather than a substitute for participant responses.
 
 Stage 3 closes when the automated gate passes for the candidate, the offline
 workflow remains usable, and the recorded human evaluation meets every
-threshold. As of this protocol's last review, human evaluation results remain
-to be collected; the Stage 3 exit decision is therefore pending.
+threshold.

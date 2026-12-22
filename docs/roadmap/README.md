@@ -16,3 +16,6 @@ The roadmap completes the local product first, then adds cloud capabilities in
 independently gated stages. Release planning owns calendar commitments;
 verification evidence defines product progress, and complete capability gates
 define each paid plan.
+
+Use the roadmap for delivery order and exit criteria. Track issue-level
+progress with the work and retain sign-off evidence with the release.

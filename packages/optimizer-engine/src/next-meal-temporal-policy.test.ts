@@ -95,6 +95,29 @@ describe('versioned next-meal temporal policy contract', () => {
     }
   });
 
+  it('requires a separate positive intake target for an elapsed-time window', () => {
+    const original = release();
+    const rule = {
+      ...original.rules[0]!,
+      window: { basis: 'elapsed-time', durationHours: 36 },
+      aggregation: 'sum',
+    };
+    for (const elapsedWindowTargetAmount of [undefined, '0']) {
+      expect(
+        NextMealTemporalPolicyReleaseV1Schema.safeParse({
+          ...original,
+          rules: [{ ...rule, elapsedWindowTargetAmount }],
+        }).success,
+      ).toBe(false);
+    }
+    expect(
+      NextMealTemporalPolicyReleaseV1Schema.parse({
+        ...original,
+        rules: [{ ...rule, elapsedWindowTargetAmount: '36' }],
+      }).rules[0]?.elapsedWindowTargetAmount,
+    ).toBe('36');
+  });
+
   it('requires one stable identity for each rule in a release', () => {
     const original = release();
     expect(
