@@ -253,8 +253,10 @@ describe('browser Stage 2 golden flow', () => {
       onboarding: { load: async () => profile() },
     });
 
+    const photo = { jpegBase64: '/9j/2Q==' };
     const foodId = await store.saveCustomFood({
       name: 'Test oats',
+      photo,
       approximatePriceUsdPer100g: '0.25',
       preparationState: 'dry',
       portionLabel: 'one bowl',
@@ -269,6 +271,7 @@ describe('browser Stage 2 golden flow', () => {
     const [food] = await store.searchFoods('oats');
     expect(food).toMatchObject({
       name: 'Test oats',
+      photo,
       approximatePriceUsdPer100g: '0.25',
       completeness: '1 known · 1 explicitly unknown',
       categories: ['Grains', 'Breakfast'],
@@ -283,6 +286,7 @@ describe('browser Stage 2 golden flow', () => {
 
     const recipeId = await store.saveRecipe({
       name: 'Overnight oats',
+      photo,
       servings: '1',
       finalEdibleGramWeight: '180',
       ingredients: [{ choice: food!, gramWeight: '80' }],
@@ -291,6 +295,7 @@ describe('browser Stage 2 golden flow', () => {
     const firstOutputFoodId = (await store.listRecipes())[0]?.version.outputFood
       ?.foodId;
     const [firstOutputChoice] = await store.recipeChoices();
+    expect(firstOutputChoice?.photo).toEqual(photo);
     await store.saveRecipe({
       recipeId,
       name: 'Overnight oats',
@@ -308,6 +313,7 @@ describe('browser Stage 2 golden flow', () => {
     const [published] = await store.listRecipes();
     expect(published?.version).toMatchObject({
       version: 2,
+      photo,
       preparationSteps: [
         { ingredientIds: [published?.version.ingredients[0]?.ingredientId] },
       ],
@@ -336,6 +342,12 @@ describe('browser Stage 2 golden flow', () => {
     expect(published?.version.outputFood?.foodId).toBe(firstOutputFoodId);
 
     const [recipe] = await store.recipeChoices();
+    expect(recipe?.photo).toEqual(photo);
+    const planningPhotos = await store.planningPhotos();
+    expect(planningPhotos.get(`food:user-custom-v1:${foodId}:1`)).toEqual(
+      photo,
+    );
+    expect(planningPhotos.get(`recipe:${recipeId}:2`)).toEqual(photo);
     expect(recipe).toMatchObject({
       key: expect.stringMatching(/^food:user-recipe-v1:/),
       reference: {
@@ -391,11 +403,18 @@ describe('browser Stage 2 golden flow', () => {
     await store.saveCustomFood({
       foodId,
       name: 'Test oats',
+      photo: null,
       preparationState: 'dry',
       portionLabel: 'one bowl',
       gramWeight: '80',
       nutrients: [{ nutrientId: 'protein', amount: '100', unit: 'g' }],
     });
+    const [correctedFood] = await store.listCustomFoods();
+    expect(correctedFood?.photo).toBeUndefined();
+    const original = (await store.customFoodHistory(foodId)).find(
+      ({ revision }) => revision === 1,
+    );
+    expect(original?.photo).toEqual(photo);
     expect((await store.mealHistory(mealId))[1]?.nutrition).toEqual(
       historyBeforeFoodCorrection[1]?.nutrition,
     );

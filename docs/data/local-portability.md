@@ -1,5 +1,9 @@
 # Local export and import contract
 
+Optional photos attached to published custom foods and recipes travel with
+their version payloads in both file kinds. Catalog photo assets are
+distributed separately.
+
 | Field         | Value                                 |
 | ------------- | ------------------------------------- |
 | Status        | Accepted target contract              |

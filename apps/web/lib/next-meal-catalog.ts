@@ -363,7 +363,7 @@ export class IncrementalNextMealCatalog {
     const customKeys = new Set<string>();
     for (const food of sources.customFoods) {
       const key = `${food.foodId}:${food.revision}`;
-      const fingerprint = JSON.stringify(food);
+      const fingerprint = JSON.stringify({ ...food, photo: undefined });
       customKeys.add(key);
       if (this.customEntries.get(key)?.fingerprint !== fingerprint)
         this.customEntries.set(key, {
@@ -376,7 +376,10 @@ export class IncrementalNextMealCatalog {
     const recipeKeys = new Set<string>();
     for (const recipe of sources.recipes) {
       const key = `${recipe.version.recipeId}:${recipe.version.version}`;
-      const fingerprint = JSON.stringify(recipe.version);
+      const fingerprint = JSON.stringify({
+        ...recipe.version,
+        photo: undefined,
+      });
       recipeKeys.add(key);
       if (this.recipeEntries.get(key)?.fingerprint !== fingerprint)
         this.recipeEntries.set(key, {

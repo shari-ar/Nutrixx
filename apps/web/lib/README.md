@@ -198,4 +198,8 @@ browser boundary for that measurement and is absent from production builds.
 `next-meal-full-catalog.acceptance.ts` writes a private result to
 `.temp/stage-4-acceptance/` when `npm run acceptance:stage4` runs.
 
+[Food photo handling](food-photos.ts) prepares local attachments and resolves
+static catalog assets according to the
+[photo contract](../../../docs/data/multisource-food-catalog.md#food-and-recipe-photos).
+
 [Nutrixx Web](../README.md)

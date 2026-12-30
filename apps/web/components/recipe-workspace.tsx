@@ -9,12 +9,14 @@ import {
   type FormEvent,
 } from 'react';
 
+import { FoodPhoto, FoodPhotoField } from '@/components/food-photo';
 import { FoodPicker } from '@/components/food-picker';
 import {
   BrowserStageTwoStore,
   type SaveRecipeInput,
 } from '@/lib/browser-stage-two';
 import { foodComponentDisplayNameV1 } from '@/lib/food-component-presentation';
+import { FoodPhotoInputError, readFoodPhoto } from '@/lib/food-photos';
 import {
   estimateUsdaFinalWeight,
   inferCookingMethod,
@@ -254,10 +256,13 @@ export function RecipeWorkspace({ store }: { store?: RecipeStore }) {
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setError(null);
-    const form = new FormData(event.currentTarget);
+    const formElement = event.currentTarget;
+    const form = new FormData(formElement);
     try {
+      const photo = await readFoodPhoto(form);
       await runtime.saveRecipe({
         ...(editing ? { recipeId: editing.identity.recipeId } : {}),
+        ...(photo === undefined ? {} : { photo }),
         name: String(form.get('name')),
         servings: String(form.get('servings')),
         finalEdibleGramWeight: String(form.get('yieldWeight')),
@@ -309,12 +314,12 @@ export function RecipeWorkspace({ store }: { store?: RecipeStore }) {
       setIngredients([]);
       setSteps([]);
       setWeightDetermination('measured');
-      event.currentTarget.reset();
+      formElement.reset();
       setHistory(null);
       await refresh();
     } catch (cause) {
       setError(
-        cause instanceof TypeError
+        cause instanceof TypeError || cause instanceof FoodPhotoInputError
           ? cause.message
           : 'The recipe could not be validated or saved. Add at least one exact ingredient.',
       );
@@ -354,6 +359,11 @@ export function RecipeWorkspace({ store }: { store?: RecipeStore }) {
                 key={recipe.identity.recipeId}
                 className="rounded-xl border border-separator p-4"
               >
+                <FoodPhoto
+                  detail
+                  photo={recipe.version.photo}
+                  photoKey={`recipe:${recipe.version.recipeId}:${recipe.version.version}`}
+                />
                 <p className="font-semibold">
                   {recipe.version.names[0]?.value}
                 </p>
@@ -574,6 +584,7 @@ export function RecipeWorkspace({ store }: { store?: RecipeStore }) {
               name="name"
             />
           </label>
+          <FoodPhotoField photo={editing?.version.photo} />
           <div className="grid gap-4 sm:grid-cols-2">
             <label className="text-sm font-medium">
               Servings

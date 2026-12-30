@@ -15,6 +15,7 @@ import type {
   CanonicalTransactionResult,
 } from '@nutrixx/persistence';
 
+import { LocalFoodPhotoV1Schema } from './food-photo.js';
 import { FoodCompositionValueV1Schema } from './model.js';
 
 const PositiveDecimalSchema = NonnegativeCanonicalDecimalSchema.refine(
@@ -34,6 +35,7 @@ export const CustomFoodVersionV1Schema = z
     ownerSubjectId: CanonicalIdSchema,
     revision: z.int().positive(),
     name: z.string().trim().min(1).max(500),
+    photo: LocalFoodPhotoV1Schema.optional(),
     approximatePriceUsdPer100g: NonnegativeCanonicalDecimalSchema.optional(),
     preparationState: CanonicalCodeSchema,
     categories: z.array(z.string().trim().min(1).max(200)).max(20).optional(),

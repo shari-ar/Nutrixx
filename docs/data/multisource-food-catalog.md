@@ -58,6 +58,27 @@ referenced sources. Each expanded part is at most 4 MiB.
 
 Before downloading, the browser removes the previous offline catalog and its
 derived caches. Meals, recipes, and profile data remain in local storage.
+
+## Food and recipe photos
+
+Photos are optional presentation data. A food can stand on its own without a
+recipe, and each recipe version can have its own photo. A published recipe's
+output food uses the photo of that exact recipe version.
+
+The web [photo registry](../../apps/web/lib/food-photos.ts) matches catalog
+photos by exact food release, ID, and revision or by recipe ID and version.
+Each entry supplies separate same-origin static paths for the thumbnail and
+detail image, a source credit, a license, and an illustrative flag when
+applicable. Catalog content and planning work without these assets; the app
+shows a placeholder when a photo is unavailable. Catalog photos can ship in a
+separate offline package in a later release.
+
+Users can attach, replace, or remove a photo when saving a custom food or
+recipe. The browser accepts JPEG, PNG, and WebP files up to 8 MB and re-encodes
+them as compact JPEGs at up to 640 pixels on the longest side. The bounded
+JPEG payload is saved with the published version, so replacement or removal
+applies to the new version while the prior version remains intact. See
+[local portability](local-portability.md) for backup behavior.
 A worker fetches, verifies, decompresses, and stores each part in IndexedDB
 before fetching the next part. A retry resumes the same manifest from the
 last committed part. The replacement becomes available after the last part

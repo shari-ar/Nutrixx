@@ -16,6 +16,7 @@ import {
 } from '@nutrixx/canonical-schema';
 import {
   FoodCatalogPayloadV1Schema,
+  LocalFoodPhotoV1Schema,
   LocalizedFoodTextV1Schema,
 } from '@nutrixx/food-knowledge';
 
@@ -106,6 +107,7 @@ export const RecipeVersionV1Schema = z
     recipeId: CanonicalIdSchema,
     version: z.int().positive(),
     names: z.array(LocalizedFoodTextV1Schema).min(1),
+    photo: LocalFoodPhotoV1Schema.optional(),
     ingredients: z.array(RecipeIngredientV1Schema).min(1),
     preparationSteps: z.array(RecipePreparationStepV1Schema),
     outputFood: z

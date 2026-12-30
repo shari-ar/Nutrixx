@@ -70,3 +70,4 @@ export {
   type CustomFoodVersionV1,
   type SaveCustomFoodCommandV1,
 } from './custom-food.js';
+export { LocalFoodPhotoV1Schema, type LocalFoodPhotoV1 } from './food-photo.js';

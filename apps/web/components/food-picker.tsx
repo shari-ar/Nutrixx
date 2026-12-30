@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 
+import { FoodPhoto } from '@/components/food-photo';
 import type { BrowserStageTwoStore, FoodChoice } from '@/lib/browser-stage-two';
 
 export function FoodPicker({
@@ -82,7 +83,13 @@ export function FoodPicker({
                 onClick={() => onSelect(choice)}
                 type="button"
               >
-                <span className="block font-semibold">{choice.name}</span>
+                <span className="flex items-center gap-3">
+                  <FoodPhoto
+                    photo={choice.photo}
+                    photoKey={choice.photoKey ?? choice.key}
+                  />
+                  <span className="font-semibold">{choice.name}</span>
+                </span>
                 <span className="mt-1 block text-xs text-muted">
                   {choice.description}
                 </span>

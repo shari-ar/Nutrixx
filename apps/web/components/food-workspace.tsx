@@ -3,9 +3,11 @@
 import { FOOD_COMPONENTS_V1 } from '@nutrixx/nutrition-engine';
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 
+import { FoodPhoto, FoodPhotoField } from '@/components/food-photo';
 import { FoodPicker } from '@/components/food-picker';
 import { BrowserStageTwoStore, type FoodChoice } from '@/lib/browser-stage-two';
 import { foodComponentDisplayNameV1 } from '@/lib/food-component-presentation';
+import { FoodPhotoInputError, readFoodPhoto } from '@/lib/food-photos';
 
 import type { CustomFoodVersionV1 } from '@nutrixx/food-knowledge';
 
@@ -85,7 +87,8 @@ export function FoodWorkspace({ store }: { store?: FoodStore }) {
   async function saveCustomFood(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setError(null);
-    const form = new FormData(event.currentTarget);
+    const formElement = event.currentTarget;
+    const form = new FormData(formElement);
     const nutrients = String(form.get('nutrients') ?? '')
       .split('\n')
       .map((line) => line.trim())
@@ -112,8 +115,10 @@ export function FoodWorkspace({ store }: { store?: FoodStore }) {
       });
     const price = String(form.get('approximatePriceUsdPer100g') ?? '').trim();
     try {
+      const photo = await readFoodPhoto(form);
       await runtime.saveCustomFood({
         ...(editing ? { foodId: editing.foodId } : {}),
+        ...(photo === undefined ? {} : { photo }),
         name: String(form.get('name')),
         ...(price
           ? { approximatePriceUsdPer100g: Number(price).toString() }
@@ -132,9 +137,13 @@ export function FoodWorkspace({ store }: { store?: FoodStore }) {
       setEditing(null);
       setHistory(null);
       setStatus('Custom food version saved locally with explicit provenance.');
-      event.currentTarget.reset();
-    } catch {
-      setError('The custom food could not be validated or saved.');
+      formElement.reset();
+    } catch (error) {
+      setError(
+        error instanceof FoodPhotoInputError
+          ? error.message
+          : 'The custom food could not be validated or saved.',
+      );
     }
   }
 
@@ -164,6 +173,13 @@ export function FoodWorkspace({ store }: { store?: FoodStore }) {
         <div className="mt-5">
           <FoodPicker includeRecipes onSelect={setSelected} store={runtime} />
         </div>
+        {selected ? (
+          <FoodPhoto
+            detail
+            photo={selected.photo}
+            photoKey={selected.photoKey ?? selected.key}
+          />
+        ) : null}
         {selected ? (
           <dl className="mt-5 grid gap-3 rounded-xl bg-background/60 p-4 sm:grid-cols-2">
             <div>
@@ -367,6 +383,7 @@ export function FoodWorkspace({ store }: { store?: FoodStore }) {
                 className="rounded-xl border border-separator p-4"
                 key={food.foodId}
               >
+                <FoodPhoto photo={food.photo} />
                 <p className="font-semibold">{food.name}</p>
                 <p className="mt-1 text-sm text-muted">
                   Current revision {food.revision}
@@ -505,6 +522,7 @@ export function FoodWorkspace({ store }: { store?: FoodStore }) {
               defaultValue={editing?.name}
             />
           </label>
+          <FoodPhotoField photo={editing?.photo} />
           <label className="text-sm font-medium">
             Approximate price (USD / 100 g)
             <input

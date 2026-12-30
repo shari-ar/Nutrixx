@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
+import { FoodPhoto } from '@/components/food-photo';
 import { FoodPicker } from '@/components/food-picker';
 import {
   NextMealExplanation,
@@ -33,6 +34,7 @@ import {
   planningRecommendationReady,
 } from '@/lib/planning-events';
 
+import type { LocalFoodPhotoV1 } from '@nutrixx/food-knowledge';
 import type {
   NextMealCandidateExplanationV1,
   PlanningCalibrationReportV1,
@@ -402,6 +404,24 @@ export function PlanningWorkspace() {
   }, [planning, presentOutcome, reportPlanningProgress]);
 
   const run = snapshot?.fresh && !snapshot.loggedMealId ? snapshot.run : null;
+  const [planningPhotos, setPlanningPhotos] = useState<
+    ReadonlyMap<string, LocalFoodPhotoV1>
+  >(() => new Map());
+  useEffect(() => {
+    if (!run) return;
+    let active = true;
+    Promise.resolve()
+      .then(() => new BrowserStageTwoStore().planningPhotos())
+      .then((photos) => {
+        if (active) setPlanningPhotos(photos);
+      })
+      .catch(() => {
+        if (active) setPlanningPhotos(new Map());
+      });
+    return () => {
+      active = false;
+    };
+  }, [run]);
   const ranked = run?.result.ranked ?? [];
   const explanations = new Map(
     run?.explanations.map((item) => [item.candidateKey, item]) ?? [],
@@ -772,15 +792,21 @@ export function PlanningWorkspace() {
                   key={row.candidateKey}
                 >
                   <div className="flex flex-wrap items-start justify-between gap-3">
-                    <div>
-                      <h3 className="font-semibold">
-                        {row.rank}.{' '}
-                        {explanation?.displayName ?? row.candidateKey}
-                      </h3>
-                      <p className="mt-1 text-sm text-muted">
-                        Suggested portion: {explanation?.edibleGrams ?? '—'} g
-                        edible
-                      </p>
+                    <div className="flex items-start gap-3">
+                      <FoodPhoto
+                        photo={planningPhotos.get(row.candidateKey)}
+                        photoKey={row.candidateKey}
+                      />
+                      <div>
+                        <h3 className="font-semibold">
+                          {row.rank}.{' '}
+                          {explanation?.displayName ?? row.candidateKey}
+                        </h3>
+                        <p className="mt-1 text-sm text-muted">
+                          Suggested portion: {explanation?.edibleGrams ?? '—'} g
+                          edible
+                        </p>
+                      </div>
                     </div>
                     <button
                       className="rounded-xl border border-separator px-4 py-2 text-sm font-semibold disabled:opacity-50"

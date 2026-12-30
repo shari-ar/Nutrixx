@@ -14,6 +14,7 @@ Reusable, application-local React components shared by multiple routes.
 | `BrandLogo`                   | Canonical brand asset rendering                                                                                             |
 | `ThemeSwitch`                 | Light and dark appearance control                                                                                           |
 | `FoodPicker`                  | Local food and recipe reference search                                                                                      |
+| [`FoodPhoto`](food-photo.tsx) | Optional food and recipe photos, placeholders, and authoring controls                                                       |
 | `CatalogInstaller`            | Dashboard-only, digest-pinned catalog installation and update                                                               |
 | `DevelopmentCatalogInstaller` | Development-only local-draft synchronization                                                                                |
 | `FoodWorkspace`               | Food details, categories, portions, and custom-food corrections                                                             |

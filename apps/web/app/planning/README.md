@@ -43,4 +43,7 @@ The page also offers optional dated weight and user-transcribed lab feedback.
 These local observations support descriptive trend review and stay separate
 from meal ranking and recorded-nutrient calculations.
 
+[Food and recipe photos](../../../../docs/data/multisource-food-catalog.md#food-and-recipe-photos)
+decorate ranked suggestions without changing ranking inputs.
+
 [Web application routes](../README.md) · [View page.tsx](page.tsx)

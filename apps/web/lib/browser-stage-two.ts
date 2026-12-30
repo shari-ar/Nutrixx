@@ -11,6 +11,7 @@ import {
   compareFoodSourcePriorityV1,
   createFoodCatalogReleaseV1,
   type CustomFoodVersionV1,
+  type LocalFoodPhotoV1,
   type FoodCatalogPayloadV1,
   type FoodSearchResultV1,
 } from '@nutrixx/food-knowledge';
@@ -71,6 +72,8 @@ export interface FoodChoice {
   readonly key: string;
   readonly name: string;
   readonly description: string;
+  readonly photo?: LocalFoodPhotoV1;
+  readonly photoKey?: string;
   readonly reference:
     | {
         readonly kind: 'food';
@@ -139,6 +142,7 @@ export interface FoodChoice {
 
 export interface SaveCustomFoodInput {
   readonly foodId?: string;
+  readonly photo?: LocalFoodPhotoV1 | null | undefined;
   readonly name: string;
   readonly approximatePriceUsdPer100g?: string;
   readonly preparationState: string;
@@ -155,6 +159,7 @@ export interface SaveCustomFoodInput {
 
 export interface SaveRecipeInput {
   readonly recipeId?: string;
+  readonly photo?: LocalFoodPhotoV1 | null | undefined;
   readonly name: string;
   readonly servings: string;
   readonly finalEdibleGramWeight: string;
@@ -743,6 +748,7 @@ export class BrowserStageTwoStore {
     return {
       key: `food:user-custom:${food.foodId}:${food.revision}`,
       name: food.name,
+      ...(food.photo ? { photo: food.photo } : {}),
       description: `${portion.label} · ${portion.gramWeight} g`,
       reference: {
         kind: 'food',
@@ -770,6 +776,34 @@ export class BrowserStageTwoStore {
             : `Unknown (${component.value.reason})`,
       })),
     };
+  }
+
+  public async planningPhotos(): Promise<
+    ReadonlyMap<string, LocalFoodPhotoV1>
+  > {
+    return this.withRepository(async (repository, owner) => {
+      const dependencies = { repository, digestSha256Hex: sha256Canonical };
+      const [foods, recipes] = await Promise.all([
+        new CustomFoodLedgerV1(dependencies).listCurrent(owner),
+        new RecipeLedgerV1(dependencies).listCurrent(owner),
+      ]);
+      const photos = new Map<string, LocalFoodPhotoV1>();
+      for (const food of foods) {
+        if (food.photo)
+          photos.set(
+            `food:user-custom-v1:${food.foodId}:${food.revision}`,
+            food.photo,
+          );
+      }
+      for (const { version } of recipes) {
+        if (version.photo)
+          photos.set(
+            `recipe:${version.recipeId}:${version.version}`,
+            version.photo,
+          );
+      }
+      return photos;
+    });
   }
 
   public async listCustomFoods(): Promise<readonly CustomFoodVersionV1[]> {
@@ -803,6 +837,7 @@ export class BrowserStageTwoStore {
       const foodId =
         existing?.foodId ?? input.foodId ?? this.dependencies.createId();
       const publishedAt = this.dependencies.now();
+      const photo = input.photo === undefined ? existing?.photo : input.photo;
       const headInput = await repository.getById(foodId);
       const previousRecordId =
         headInput === null
@@ -820,6 +855,7 @@ export class BrowserStageTwoStore {
           ownerSubjectId: owner,
           revision: (existing?.revision ?? 0) + 1,
           name: input.name,
+          ...(photo ? { photo } : {}),
           ...(input.approximatePriceUsdPer100g === undefined
             ? {}
             : { approximatePriceUsdPer100g: input.approximatePriceUsdPer100g }),
@@ -903,6 +939,8 @@ export class BrowserStageTwoStore {
             version.names[0]?.value ??
             'Untitled recipe',
           description: `${version.yield.servings} servings · ${version.yield.finalEdibleGramWeight} g yield`,
+          ...(version.photo ? { photo: version.photo } : {}),
+          photoKey: `recipe:${version.recipeId}:${version.version}`,
           reference: output
             ? {
                 kind: 'food' as const,
@@ -1072,10 +1110,13 @@ export class BrowserStageTwoStore {
         (total, ingredient) => total + Number(ingredient.edibleGramWeight),
         0,
       );
+      const photo =
+        input.photo === undefined ? current?.version.photo : input.photo;
       const version: RecipeVersionV1 = {
         recipeId,
         version: (current?.version.version ?? 0) + 1,
         names: [{ locale: 'en', value: input.name, kind: 'primary' }],
+        ...(photo ? { photo } : {}),
         ingredients,
         preparationSteps: input.steps.map((step, index) => ({
           position: index + 1,
