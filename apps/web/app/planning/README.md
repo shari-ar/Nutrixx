@@ -19,7 +19,8 @@ from a lack of nutrient or ingredient evidence. An unanswered eligibility
 question and a profile outside the supported scope link to planning settings.
 Local read failures identify the saved data Planning could not open.
 
-Opening Planning reuses a current recommendation or starts a local ranking.
+Opening the app on any route reuses a current recommendation or starts a local
+ranking. Recording a meal outside Planning also refreshes the recommendation.
 Choose any comparable option and clear the selection whenever you want to
 return to the list. Confirm the actual food or recipe, edible grams, and local
 consumption time to record the meal. Planning immediately recalculates, and

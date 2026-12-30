@@ -210,7 +210,7 @@ export function prepareNextMealInWorker(
   onProgress?: (progress: NextMealPreparationProgressV1) => void,
   signal?: AbortSignal,
 ): Promise<NextMealPreparationResultV1> {
-  const result = pending.then(() => {
+  const run = () => {
     let checkpoint = initialNextMealCheckpoint;
     const cancelled = (attempt: NextMealAttemptV1) => ({
       status: 'RECOMMENDATION' as const,
@@ -361,6 +361,13 @@ export function prepareNextMealInWorker(
         workerFailed();
       }
     });
+  };
+  const result = pending.then(() => {
+    if (!navigator.locks)
+      throw new TypeError(
+        'Local planning requires Web Locks in a secure browser context.',
+      );
+    return navigator.locks.request('nutrixx:planning-worker', () => run());
   });
   pending = result.then(
     () => undefined,

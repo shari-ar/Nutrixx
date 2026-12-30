@@ -12,6 +12,7 @@ import {
   prepareNextMealInWorker,
   type NextMealPreparationProgressV1,
 } from './next-meal-preparation-client';
+import { notifyPlanningRecommendationReady } from './planning-events';
 
 import type {
   LogNextMealInput,
@@ -33,6 +34,11 @@ export type {
   NextMealDisplaySnapshotV1,
 } from './next-meal-display-cache';
 export type LocalPlanningSnapshotV1 = NextMealDisplaySnapshotV1;
+
+type RecommendationOptions = {
+  readonly inventory: readonly DeclaredInventoryItemV1[] | null;
+  readonly inventoryRevision?: number;
+};
 
 /** The UI only receives a compact outcome; the worker owns the full run. */
 export class BrowserPlanningStore {
@@ -90,11 +96,58 @@ export class BrowserPlanningStore {
     this.loadController = null;
   }
 
-  public async createRecommendation(
-    options: {
-      readonly inventory: readonly DeclaredInventoryItemV1[] | null;
-      readonly inventoryRevision?: number;
-    },
+  public async refreshRecommendation(
+    onProgress?: (progress: NextMealPreparationProgressV1) => void,
+    signal?: AbortSignal,
+  ): Promise<NextMealOutcomeV1 | null> {
+    if (!(await this.browserOnboarding.load()))
+      return this.createRecommendation({ inventory: null }, onProgress, signal);
+    const refresh = async () => {
+      signal?.throwIfAborted();
+      const snapshot = await this.load(signal);
+      if (snapshot.fresh && snapshot.run && !snapshot.loggedMealId) return null;
+      const stock = snapshot.run?.inventoryOnly
+        ? await this.loadInventory()
+        : null;
+      return this.runRecommendation(
+        stock && stock.revision > 0
+          ? { inventory: stock.items, inventoryRevision: stock.revision }
+          : { inventory: null },
+        onProgress,
+        signal,
+      );
+    };
+    if (!this.runOffThread) return refresh();
+    return this.withRefreshLock(refresh, signal);
+  }
+
+  private withRefreshLock<T>(
+    action: () => Promise<T>,
+    signal?: AbortSignal,
+  ): Promise<T> {
+    if (!navigator.locks)
+      throw new TypeError(
+        'Local planning requires Web Locks in a secure browser context.',
+      );
+    return navigator.locks.request(
+      'nutrixx:planning-refresh',
+      { ...(signal ? { signal } : {}) },
+      action,
+    );
+  }
+
+  public createRecommendation(
+    options: RecommendationOptions,
+    onProgress?: (progress: NextMealPreparationProgressV1) => void,
+    signal?: AbortSignal,
+  ): Promise<NextMealOutcomeV1> {
+    this.recommendationController?.abort('superseded');
+    const run = () => this.runRecommendation(options, onProgress, signal);
+    return this.runOffThread ? this.withRefreshLock(run, signal) : run();
+  }
+
+  private async runRecommendation(
+    options: RecommendationOptions,
     onProgress?: (progress: NextMealPreparationProgressV1) => void,
     signal?: AbortSignal,
   ): Promise<NextMealOutcomeV1> {
@@ -140,6 +193,8 @@ export class BrowserPlanningStore {
       );
       if (completed.status !== 'RECOMMENDATION')
         throw new TypeError('Local recommendation could not complete.');
+      if (completed.result.status === 'READY')
+        notifyPlanningRecommendationReady(completed.result.runId);
       return completed.result;
     } catch {
       return completeNextMealOutcome(

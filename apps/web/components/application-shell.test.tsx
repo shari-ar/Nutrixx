@@ -1,12 +1,15 @@
 import { render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { notifyPlanningMealChanged } from '@/lib/planning-events';
+
 import { ApplicationShell } from './application-shell';
 
 const navigation = vi.hoisted(() => ({
   pathname: '/meals',
   replace: vi.fn(),
   load: vi.fn(),
+  refreshRecommendation: vi.fn(),
 }));
 
 vi.mock('next/navigation', () => ({
@@ -20,6 +23,12 @@ vi.mock('@/lib/browser-onboarding', () => ({
   },
 }));
 
+vi.mock('@/lib/browser-planning', () => ({
+  BrowserPlanningStore: class {
+    refreshRecommendation = navigation.refreshRecommendation;
+  },
+}));
+
 vi.mock('@/components/navbar', () => ({
   Navbar: ({ onboardingComplete }: { onboardingComplete: boolean }) => (
     <nav>{onboardingComplete ? <span>Meals</span> : <span>Start</span>}</nav>
@@ -30,6 +39,7 @@ beforeEach(() => {
   navigation.pathname = '/meals';
   navigation.load.mockReset();
   navigation.replace.mockReset();
+  navigation.refreshRecommendation.mockReset().mockResolvedValue(null);
 });
 
 describe('ApplicationShell', () => {
@@ -62,6 +72,25 @@ describe('ApplicationShell', () => {
 
     expect(await screen.findByText('Private meal content')).toBeInTheDocument();
     expect(screen.getByText('Meals')).toBeInTheDocument();
+  });
+
+  it('checks Planning on a non-Planning route and again after a meal is committed', async () => {
+    navigation.load.mockResolvedValueOnce({
+      ownerSubjectId: 'profile-present',
+    });
+    render(
+      <ApplicationShell>
+        <p>Meals page</p>
+      </ApplicationShell>,
+    );
+
+    await waitFor(() =>
+      expect(navigation.refreshRecommendation).toHaveBeenCalledTimes(1),
+    );
+    notifyPlanningMealChanged(false);
+    await waitFor(() =>
+      expect(navigation.refreshRecommendation).toHaveBeenCalledTimes(2),
+    );
   });
 
   it('unlocks the dashboard immediately after the starting profile is saved', async () => {

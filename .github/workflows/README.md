@@ -40,4 +40,4 @@ after the Release is downloadable and every validation has passed.
   commits from `main`.
 - Preserve the `github-pages` concurrency group so deployments remain ordered.
 
-[GitHub repository automation](../README.md)
+[GitHub repository automation](../../docs/devops.md#github-automation)

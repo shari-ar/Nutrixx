@@ -41,6 +41,7 @@ apps/web/public/catalog/*-v2-*
 apps/web/public/solver-assets/*.wasm
 
 # Tooling and deployment
+/.github/README.md
 .pnp
 .pnp.js
 .vercel/

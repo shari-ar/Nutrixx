@@ -50,6 +50,7 @@ import {
 } from './next-meal-catalog-cache';
 import { clearPlanningViews } from './next-meal-display-cache';
 import { loadNutritionContextV1 } from './nutrition-context';
+import { notifyPlanningMealChanged } from './planning-events';
 import {
   LOCAL_USER_DATABASE_NAME,
   REFERENCE_CACHE_DATABASE_NAME,
@@ -1317,6 +1318,7 @@ export class BrowserStageTwoStore {
       };
     });
     await this.refreshNutritionState(saved.affectedOccurredAt);
+    notifyPlanningMealChanged(input.planningIntentionId !== undefined);
     return saved.mealId;
   }
 
@@ -1356,5 +1358,6 @@ export class BrowserStageTwoStore {
       },
     );
     await this.refreshNutritionState([affectedOccurredAt]);
+    notifyPlanningMealChanged(false);
   }
 }

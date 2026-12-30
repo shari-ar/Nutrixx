@@ -260,6 +260,93 @@ describe('browser next-meal planning', () => {
     expect(workersCreated).toBe(4);
   });
 
+  it('reuses the ranking when another tab refreshes it first', async () => {
+    const queues = new Map<string, Promise<unknown>>();
+    const lockRequest = vi.fn(
+      (name: string, optionsOrWork: unknown, work?: () => Promise<unknown>) => {
+        const action =
+          typeof optionsOrWork === 'function' ? optionsOrWork : work;
+        const result = (queues.get(name) ?? Promise.resolve()).then(() =>
+          action?.(),
+        );
+        queues.set(
+          name,
+          result.then(
+            () => undefined,
+            () => undefined,
+          ),
+        );
+        return result;
+      },
+    );
+    Object.defineProperty(navigator, 'locks', {
+      configurable: true,
+      value: { request: lockRequest },
+    });
+    const onboarding = new BrowserOnboardingStore({
+      storage: localStorage,
+      indexedDB,
+      keyRange: IDBKeyRange,
+      createId: () => crypto.randomUUID(),
+      now: () => NOW,
+      timeZone: () => 'UTC',
+    });
+    await onboarding.save({
+      ageYears: 30,
+      heightCentimeters: '170',
+      weightKilograms: '70',
+      physiologicalReference: 'female',
+      primaryGoal: 'maintain',
+      foodRestrictions: [],
+    });
+    let published = false;
+    let rankingCount = 0;
+    class WorkerStub {
+      public onmessage: ((event: { data: unknown }) => void) | null = null;
+      public postMessage(request: NextMealPreparationRequestV1): void {
+        if (request.kind === 'LOCAL_RECOMMENDATION') {
+          rankingCount += 1;
+          published = true;
+          this.onmessage?.({
+            data: {
+              status: 'RECOMMENDATION',
+              result: { status: 'READY', runId: 'shared-run' },
+            },
+          });
+        } else {
+          this.onmessage?.({
+            data: {
+              status: 'SNAPSHOT',
+              snapshot: {
+                fresh: published,
+                run: published
+                  ? { runId: 'shared-run', inventoryOnly: false }
+                  : null,
+                loggedMealId: null,
+              },
+            },
+          });
+        }
+      }
+      public terminate(): void {}
+    }
+    vi.stubGlobal('Worker', WorkerStub);
+    const firstTab = new BrowserPlanningStore(undefined, onboarding);
+    const secondTab = new BrowserPlanningStore(undefined, onboarding);
+    const results = await Promise.all([
+      firstTab.refreshRecommendation(),
+      secondTab.refreshRecommendation(),
+    ]);
+
+    expect(results).toEqual([{ status: 'READY', runId: 'shared-run' }, null]);
+    expect(rankingCount).toBe(1);
+    expect(
+      lockRequest.mock.calls.filter(
+        ([name]) => name === 'nutrixx:planning-worker',
+      ),
+    ).toHaveLength(3);
+  });
+
   it('terminates a superseded recommendation worker before starting its replacement', async () => {
     const onboarding = new BrowserOnboardingStore({
       storage: localStorage,

@@ -28,6 +28,10 @@ import {
 } from '@/lib/next-meal-input';
 import type { NextMealOutcomeV1 } from '@/lib/next-meal-outcome';
 import type { NextMealPreparationProgressV1 } from '@/lib/next-meal-preparation-client';
+import {
+  notifyPlanningMealChanged,
+  planningRecommendationReady,
+} from '@/lib/planning-events';
 
 import type {
   NextMealCandidateExplanationV1,
@@ -213,9 +217,16 @@ export function PlanningWorkspace() {
     };
     window.addEventListener('focus', refresh);
     document.addEventListener('visibilitychange', refresh);
+    const onStorage = (event: StorageEvent) => {
+      if (event.key === planningRecommendationReady) refresh();
+    };
+    window.addEventListener('storage', onStorage);
+    window.addEventListener(planningRecommendationReady, refresh);
     return () => {
       window.removeEventListener('focus', refresh);
       document.removeEventListener('visibilitychange', refresh);
+      window.removeEventListener('storage', onStorage);
+      window.removeEventListener(planningRecommendationReady, refresh);
     };
   }, [planning]);
 
@@ -345,17 +356,15 @@ export function PlanningWorkspace() {
           setPlanningProgress(null);
         } else {
           setPlanningProgress('Starting the local ranking worker…');
-          const result = await planning.createRecommendation(
-            restricted
-              ? { inventory: stock.items, inventoryRevision: stock.revision }
-              : { inventory: null },
+          const result = await planning.refreshRecommendation(
             reportPlanningProgress,
             signal,
           );
           if (signal.aborted && activeOperation.current !== controller) return;
-          if (result.status === 'READY')
+          if (!result || result.status === 'READY')
             setSnapshot(await storedRecommendation(planning, signal));
-          presentOutcome(result);
+          if (result) presentOutcome(result);
+          else setPlanningProgress(null);
         }
       })
       .catch((failure: unknown) => {
@@ -996,7 +1005,11 @@ export function PlanningWorkspace() {
                 setRecordedMealId(mealId);
                 setSnapshot(null);
                 resetActualMeal();
-                if (signal.aborted) return;
+                if (signal.aborted) {
+                  if (signal.reason !== 'cancelled-by-user')
+                    notifyPlanningMealChanged(false);
+                  return;
+                }
                 planning
                   .loadCalibrationReport(signal)
                   .then((report) => {
@@ -1008,16 +1021,27 @@ export function PlanningWorkspace() {
                 );
                 let result;
                 try {
-                  result = await planning.createRecommendation(
-                    inventoryRequest,
+                  result = await planning.refreshRecommendation(
                     reportPlanningProgress,
                     signal,
                   );
+                  if (signal.aborted) {
+                    if (signal.reason !== 'cancelled-by-user')
+                      notifyPlanningMealChanged(false);
+                    else
+                      setPlanningProgress(
+                        'Recalculation canceled. Find your next meal when ready.',
+                      );
+                    return;
+                  }
                 } catch {
                   if (signal.aborted) {
-                    setPlanningProgress(
-                      'Recalculation canceled. Find your next meal when ready.',
-                    );
+                    if (signal.reason !== 'cancelled-by-user')
+                      notifyPlanningMealChanged(false);
+                    else
+                      setPlanningProgress(
+                        'Recalculation canceled. Find your next meal when ready.',
+                      );
                     return;
                   }
                   setError(
@@ -1026,7 +1050,7 @@ export function PlanningWorkspace() {
                   setPlanningProgress(null);
                   return;
                 }
-                if (result.status === 'READY') {
+                if (!result || result.status === 'READY') {
                   setSnapshot(await storedRecommendation(planning, signal));
                   setNotice(
                     'Meal recorded. Your next recommendation is ready.',

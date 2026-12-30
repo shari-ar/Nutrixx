@@ -42,6 +42,13 @@ vi.mock('@/lib/browser-planning', () => ({
       return planning.loadInventory();
     }
 
+    public refreshRecommendation(
+      onProgress: (progress: { readonly message: string }) => void,
+      signal: AbortSignal,
+    ) {
+      return this.createRecommendation({ inventory: null }, onProgress, signal);
+    }
+
     public createRecommendation(
       _options: unknown,
       onProgress: (progress: { readonly message: string }) => void,

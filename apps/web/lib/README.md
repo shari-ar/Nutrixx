@@ -91,7 +91,12 @@ contract, keeps short-history qualification with the frozen run, and uses the
 [interim rolling 24-hour baseline](../../../docs/decisions/ADR-0016-history-aware-next-meal-constraints.md#interim-24-hour-lookback)
 for comparisons against daily reference targets.
 `browser-planning.ts` delegates recommendation creation and saved-run loading
-to the browser worker. `browser-planning-core.ts` owns the local recommendation,
+to the browser worker. A Web Lock covers the automatic freshness check and
+refresh across tabs, and the worker client holds a separate origin-wide lock
+until it terminates the worker. The [meal store](browser-stage-two.ts) notifies
+Planning after committed meal changes. See the
+[lifecycle decision](../../../docs/decisions/ADR-0018-next-meal-lifecycle-and-inventory.md).
+`browser-planning-core.ts` owns the local recommendation,
 selection, data and time freshness, independent review, persistence, and the
 explicit actual-consumption handoff to the meal ledger. The core runs inside
 the worker for creation and loading. After independent review, the persisted

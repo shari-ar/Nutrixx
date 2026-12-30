@@ -312,7 +312,7 @@ current ranked list to an unselected state without affecting intake.
 `LogAsEaten` separately confirms the
 actual food or recipe revision, edible amount, and consumption instant through
 the consumption ledger. It may link to an intention while preserving the
-actual consumed facts. Opening Planning reuses a valid saved ranking or
+actual consumed facts. Opening the application on any route reuses a valid saved ranking or
 starts a new local request. Committing a meal starts a fresh ranking and the
 meal receipt remains available if recalculation stops or fails. Selection
 and logging are application commands, rather than

@@ -47,8 +47,19 @@ committed dependency graph and is required in CI, containers, and clean setup.
 4. `persistence-contract` runs the shared repository contract against
    PostgreSQL after the security and quality gates succeed.
 
-Third-party actions are pinned to immutable commit SHAs. Dependabot maintains
-npm packages, action SHAs, and the pinned Docker base-image digest quarterly.
+## GitHub automation
+
+The `.github` directory is exempt from the directory README requirement so
+GitHub displays the repository root README. Git ignores `.github/README.md`.
+Subdirectories still require their own README, including the Actions workflows
+guide at `.github/workflows/README.md`.
+
+Keep GitHub token permissions as narrow as possible, keep secrets away from
+untrusted pull request code, and preserve check names used by branch rules.
+Pin third-party actions to immutable commit SHAs and retain their version
+comments. Dependabot groups routine npm, Action, and Docker updates quarterly,
+with at most one open version update per ecosystem. Group npm security updates
+separately. Use `.github/CODEOWNERS` to assign reviewers for sensitive paths.
 
 ## Documentation delivery
 

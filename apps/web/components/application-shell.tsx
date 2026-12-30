@@ -6,6 +6,7 @@ import { useEffect, useState } from 'react';
 
 import { Navbar } from '@/components/navbar';
 import { BrowserOnboardingStore } from '@/lib/browser-onboarding';
+import { planningMealChanged } from '@/lib/planning-events';
 
 const publicPaths = new Set([
   '/',
@@ -56,6 +57,45 @@ export function ApplicationShell({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     if (complete === false && !isPublicPath) router.replace('/start');
   }, [complete, isPublicPath, router]);
+
+  useEffect(() => {
+    if (complete !== true) return;
+    const controller = new AbortController();
+    let pending = false;
+    let running = false;
+    const refresh = async () => {
+      pending = true;
+      if (running) return;
+      running = true;
+      try {
+        const { BrowserPlanningStore } = await import('@/lib/browser-planning');
+        const planning = new BrowserPlanningStore();
+        while (pending && !controller.signal.aborted) {
+          pending = false;
+          await planning
+            .refreshRecommendation(undefined, controller.signal)
+            .catch(() => undefined);
+        }
+      } finally {
+        running = false;
+      }
+    };
+    const requestRefresh = () => void refresh().catch(() => undefined);
+    const onMealChanged = (event: Event) => {
+      if (
+        (event as CustomEvent<boolean>).detail &&
+        window.location.pathname === '/planning'
+      )
+        return;
+      requestRefresh();
+    };
+    window.addEventListener(planningMealChanged, onMealChanged);
+    if (window.location.pathname !== '/planning') requestRefresh();
+    return () => {
+      controller.abort();
+      window.removeEventListener(planningMealChanged, onMealChanged);
+    };
+  }, [complete]);
 
   const gatePending = complete === null && !failed && !isPublicPath;
   const privateRouteBlocked = complete === false && !isPublicPath;

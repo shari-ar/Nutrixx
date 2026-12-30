@@ -33,8 +33,9 @@ ingredients they report having at home.
 
 ## Decision
 
-Adopt option 3. Opening the dashboard or Planning view can request or reuse a
-fresh local ranking automatically. A loading state and an explicit refresh
+Adopt option 3. Opening the application on any route automatically checks
+the saved ranking after the local profile is available. It reuses a valid
+ranking or requests a new one. A loading state and an explicit refresh
 control cover longer work. The current recommendation covers one upcoming
 eating occasion. The engine may simulate later opportunities to measure the
 continuation enabled by each next choice, but it publishes no later meal as a
@@ -51,8 +52,11 @@ the log. An unlinked meal remains fully valid. Corrections to consumed meals
 update the intake context for subsequent rankings. The interface describes
 logged versus suggested actions without a clinical adherence score.
 
-After the meal command commits, the application immediately starts a new
-rolling-horizon run from the updated ledger. The recorded meal remains
+After a meal is recorded, corrected, or voided in the local ledger, the
+application requests a fresh rolling-horizon run regardless of the entry
+point. An exclusive browser lock covers the freshness check and refresh, so
+tabs reuse a ranking another tab already refreshed. A separate origin-wide
+lock allows only one active Planning worker across tabs. The recorded meal remains
 authoritative if that recalculation is canceled or fails; the interface reports
 the separate recommendation failure and permits a retry. A successful run
 replaces the expired ranking and publishes only the newly selected next action.

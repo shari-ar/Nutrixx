@@ -41,6 +41,9 @@ Reusable, application-local React components shared by multiple routes.
   Retry after an interruption to reuse saved parts. The [tests](catalog-installer.test.tsx)
   cover cancellation and rejection of incomplete downloads.
 - Give every visible long-running browser operation progress and cancellation.
+- The [application shell](application-shell.tsx) checks Planning on app launch
+  and listens for committed meal changes. The [Planning workspace](planning-workspace.tsx)
+  displays progress and the resulting recommendation.
 - Keep [Planning guidance](planning-guidance.ts) tied to the
   [typed outcome contract](../../../docs/engines/next-meal-contract.md#typed-outcome).
   Give each cause plain language and a recovery action when available.

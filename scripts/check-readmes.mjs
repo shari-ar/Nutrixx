@@ -39,13 +39,13 @@ async function hasReadme(directory) {
 }
 
 async function inspectDirectory(directory) {
-  if (!(await hasReadme(directory))) {
-    missingReadmes.push(path.relative(repositoryRoot, directory) || '.');
+  const relativeDirectory = path.relative(repositoryRoot, directory);
+  if (relativeDirectory !== '.github' && !(await hasReadme(directory))) {
+    missingReadmes.push(relativeDirectory || '.');
   }
 
   // Operator-created evidence directories are covered by the workbench README.
-  if (path.relative(repositoryRoot, directory) === 'reference-workbench')
-    return;
+  if (relativeDirectory === 'reference-workbench') return;
 
   const entries = await readdir(directory, { withFileTypes: true });
 

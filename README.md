@@ -17,15 +17,15 @@ Start with the [route map](apps/web/app/README.md). Save a profile at `/start`, 
 
 ## Repository map
 
-| Path                                        | Responsibility                                                |
-| ------------------------------------------- | ------------------------------------------------------------- |
-| [`apps/`](apps/README.md)                   | Deployable API and Web applications                           |
-| [`packages/`](packages/README.md)           | Reusable contracts, configuration, and domain engines         |
-| [`infra/`](infra/README.md)                 | Docker, Compose, and infrastructure-as-code definitions       |
-| `docs/`                                     | Architecture, API, nutrition-model, and operational knowledge |
-| [`scripts/`](scripts/README.md)             | Repository automation and policy checks                       |
-| [`.github/`](.github/README.md)             | CI, dependency automation, and repository governance          |
-| [`.devcontainer/`](.devcontainer/README.md) | Reproducible VS Code development environment                  |
+| Path                                           | Responsibility                                                |
+| ---------------------------------------------- | ------------------------------------------------------------- |
+| [`apps/`](apps/README.md)                      | Deployable API and Web applications                           |
+| [`packages/`](packages/README.md)              | Reusable contracts, configuration, and domain engines         |
+| [`infra/`](infra/README.md)                    | Docker, Compose, and infrastructure-as-code definitions       |
+| `docs/`                                        | Architecture, API, nutrition-model, and operational knowledge |
+| [`scripts/`](scripts/README.md)                | Repository automation and policy checks                       |
+| [`.github/`](docs/devops.md#github-automation) | CI, dependency automation, and repository governance          |
+| [`.devcontainer/`](.devcontainer/README.md)    | Reproducible VS Code development environment                  |
 
 ## Environment setup
 
@@ -103,7 +103,9 @@ The [agent resources guide](.agents/README.md) links the delivery skill and
 the [shared project memory](MEMORY.md).
 
 Every project-owned directory must contain a `README.md` that explains its
-purpose, boundaries, contents, and operating conventions. Generated and
+purpose, boundaries, contents, and operating conventions. The [`.github`
+exception](docs/devops.md#github-automation) keeps this root README visible on
+GitHub. Generated and
 third-party directories such as `.git`, `node_modules`, `.next`, `dist`, and
 `coverage` are excluded.
 
