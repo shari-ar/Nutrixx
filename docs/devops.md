@@ -53,6 +53,7 @@ The `.github` directory is exempt from the directory README requirement so
 GitHub displays the repository root README. Git ignores `.github/README.md`.
 Subdirectories still require their own README, including the Actions workflows
 guide at `.github/workflows/README.md`.
+The README check skips `.github/modernize`, which local tooling generates.
 
 Keep GitHub token permissions as narrow as possible, keep secrets away from
 untrusted pull request code, and preserve check names used by branch rules.

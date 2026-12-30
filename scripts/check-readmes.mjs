@@ -25,7 +25,10 @@ const excludedDirectoryNames = new Set([
   'out',
 ]);
 
-const excludedDirectoryPaths = new Set([path.normalize('.husky/_')]);
+const excludedDirectoryPaths = new Set([
+  path.normalize('.github/modernize'),
+  path.normalize('.husky/_'),
+]);
 
 const missingReadmes = [];
 
