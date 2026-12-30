@@ -6,6 +6,7 @@ import { useEffect, useState } from 'react';
 
 import { Navbar } from '@/components/navbar';
 import { BrowserOnboardingStore } from '@/lib/browser-onboarding';
+import { getPlanningActivity } from '@/lib/planning-activity';
 import { planningMealChanged } from '@/lib/planning-events';
 
 const publicPaths = new Set([
@@ -90,7 +91,8 @@ export function ApplicationShell({ children }: { children: React.ReactNode }) {
       requestRefresh();
     };
     window.addEventListener(planningMealChanged, onMealChanged);
-    if (window.location.pathname !== '/planning') requestRefresh();
+    if (window.location.pathname !== '/planning' && !getPlanningActivity())
+      requestRefresh();
     return () => {
       controller.abort();
       window.removeEventListener(planningMealChanged, onMealChanged);

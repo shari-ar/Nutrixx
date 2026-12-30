@@ -155,8 +155,12 @@ the detailed data and DOM remain absent until requested and are reused while
 that mounted row remains open. Leaving its result page aborts and terminates an
 unfinished explanation worker before the row unmounts. Closing the disclosure
 does the same; reopening it starts a fresh bounded request.
-Leaving the Planning workspace also cancels active recommendation, reload, and
-selection workers. A newer snapshot load cancels its predecessor, and the
+Leaving the Planning workspace cancels its reload and selection workers. An
+active recommendation continues and reports through the
+[shared activity store](planning-activity.ts), which keeps the header and
+Planning in sync across routes and tabs. See the
+[progress and cancellation contract](../../../docs/engines/next-meal-contract.md#typed-outcome).
+A newer snapshot load cancels its predecessor, and the
 Dashboard summary cancels its load when it unmounts. Completed, failed, timed
 out, and canceled clients detach worker handlers before termination. The
 development-only acceptance workspace applies the same lifecycle boundary to

@@ -21,6 +21,8 @@ Local read failures identify the saved data Planning could not open.
 
 Opening the app on any route reuses a current recommendation or starts a local
 ranking. Recording a meal outside Planning also refreshes the recommendation.
+The header shows the active stage across routes and tabs. Open Planning to
+cancel the active search before publication.
 Choose any comparable option and clear the selection whenever you want to
 return to the list. Confirm the actual food or recipe, edible grams, and local
 consumption time to record the meal. Planning immediately recalculates, and

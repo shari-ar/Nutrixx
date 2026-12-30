@@ -4,6 +4,7 @@ import NextLink from 'next/link';
 import { usePathname } from 'next/navigation';
 
 import { BrandLogo } from '@/components/brand-logo';
+import { PlanningIndicator } from '@/components/planning-indicator';
 import { ProductIcon } from '@/components/product-icons';
 import { ThemeSwitch } from '@/components/theme-switch';
 import { siteConfig } from '@/config/site';
@@ -78,6 +79,7 @@ export const Navbar = ({
           </NextLink>
         ))}
       </div>
+      {onboardingComplete ? <PlanningIndicator /> : null}
     </nav>
   );
 };

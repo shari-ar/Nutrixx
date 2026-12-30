@@ -17,6 +17,7 @@ import {
   type PlanningGuidance,
   type PlanningRecoveryLink,
 } from '@/components/planning-guidance';
+import { usePlanningActivity } from '@/components/planning-indicator';
 import {
   BrowserPlanningStore,
   type LocalPlanningSnapshotV1,
@@ -29,6 +30,11 @@ import {
 } from '@/lib/next-meal-input';
 import type { NextMealOutcomeV1 } from '@/lib/next-meal-outcome';
 import type { NextMealPreparationProgressV1 } from '@/lib/next-meal-preparation-client';
+import {
+  cancelPlanningActivity,
+  getPlanningActivity,
+  planningRouteLeft,
+} from '@/lib/planning-activity';
 import {
   notifyPlanningMealChanged,
   planningRecommendationReady,
@@ -133,6 +139,7 @@ function EvidenceMetric({
 
 export function PlanningWorkspace() {
   const planning = useMemo(() => new BrowserPlanningStore(), []);
+  const activity = usePlanningActivity();
   const foods = useMemo(
     () => ({
       searchFoods: (query: string, includeRecipes?: boolean) =>
@@ -196,10 +203,11 @@ export function PlanningWorkspace() {
   }, [snapshot?.fresh, snapshot?.run?.validUntil]);
 
   useEffect(() => {
+    const controller = new AbortController();
     const refresh = () => {
       if (activeOperation.current || document.visibilityState !== 'visible')
         return;
-      void storedRecommendation(planning)
+      void storedRecommendation(planning, controller.signal)
         .then((value) => {
           if (!activeOperation.current) setSnapshot(value);
         })
@@ -211,7 +219,7 @@ export function PlanningWorkspace() {
             setError(failure.guidance);
         });
       void planning
-        .loadCalibrationReport()
+        .loadCalibrationReport(controller.signal)
         .then((report) => {
           if (!activeOperation.current) setCalibration(report);
         })
@@ -225,6 +233,7 @@ export function PlanningWorkspace() {
     window.addEventListener('storage', onStorage);
     window.addEventListener(planningRecommendationReady, refresh);
     return () => {
+      controller.abort();
       window.removeEventListener('focus', refresh);
       document.removeEventListener('visibilitychange', refresh);
       window.removeEventListener('storage', onStorage);
@@ -271,6 +280,10 @@ export function PlanningWorkspace() {
   }
 
   function cancelActiveOperation(): void {
+    if (activity) {
+      cancelPlanningActivity(activity.id);
+      return;
+    }
     activeOperation.current?.abort('cancelled-by-user');
     planning.cancelActiveWorkers();
     setPlanningProgress('Canceling the active operation…');
@@ -327,6 +340,7 @@ export function PlanningWorkspace() {
   const reportPlanningProgress = useCallback(function reportPlanningProgress(
     progress: NextMealPreparationProgressV1,
   ): void {
+    if (!activeOperation.current) return;
     setPublishing(progress.stage === 'publishing-recommendation');
     setPlanningProgress(progress.message);
   }, []);
@@ -334,6 +348,7 @@ export function PlanningWorkspace() {
   useEffect(() => {
     const controller = new AbortController();
     const { signal } = controller;
+    const existingActivity = getPlanningActivity();
     activeOperation.current = controller;
     void Promise.resolve()
       .then(async () => {
@@ -354,7 +369,11 @@ export function PlanningWorkspace() {
           saved.run?.inventoryOnly === true && stock.revision > 0;
         setInventoryOnly(restricted);
         setSnapshot(saved);
-        if (saved.fresh && saved.run && !saved.loggedMealId) {
+        if (
+          (saved.fresh && saved.run && !saved.loggedMealId) ||
+          existingActivity ||
+          getPlanningActivity()
+        ) {
           setPlanningProgress(null);
         } else {
           setPlanningProgress('Starting the local ranking worker…');
@@ -396,10 +415,9 @@ export function PlanningWorkspace() {
             .catch(() => undefined);
       });
     return () => {
-      controller.abort();
-      activeOperation.current?.abort();
+      controller.abort(planningRouteLeft);
+      activeOperation.current?.abort(planningRouteLeft);
       activeOperation.current = null;
-      planning.cancelActiveWorkers();
     };
   }, [planning, presentOutcome, reportPlanningProgress]);
 
@@ -648,6 +666,7 @@ export function PlanningWorkspace() {
           className="mt-6 rounded-xl bg-accent px-5 py-3 font-semibold text-accent-foreground disabled:opacity-50"
           disabled={
             busy ||
+            activity !== null ||
             (inventoryOnly &&
               (inventoryEdited || confirmedInventory.revision === 0))
           }
@@ -675,7 +694,9 @@ export function PlanningWorkspace() {
             );
           }}
         >
-          {busy ? 'Ranking the local catalog…' : 'Find my next meal'}
+          {busy || activity
+            ? 'Ranking the local catalog…'
+            : 'Find my next meal'}
         </button>
         {inventoryOnly &&
         (inventoryEdited || confirmedInventory.revision === 0) ? (
@@ -723,10 +744,10 @@ export function PlanningWorkspace() {
           />
         </div>
       ) : null}
-      {planningProgress ? (
+      {activity || planningProgress ? (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-accent/30 bg-accent/10 p-4 text-sm">
-          <p role="status">{planningProgress}</p>
-          {busy && !publishing ? (
+          <p role="status">{activity?.message ?? planningProgress}</p>
+          {(activity ? activity.cancelable : busy && !publishing) ? (
             <button
               className="rounded-lg border border-separator px-3 py-1.5 font-semibold"
               onClick={cancelActiveOperation}
@@ -1052,12 +1073,15 @@ export function PlanningWorkspace() {
                     signal,
                   );
                   if (signal.aborted) {
-                    if (signal.reason !== 'cancelled-by-user')
-                      notifyPlanningMealChanged(false);
-                    else
+                    if (signal.reason === 'cancelled-by-user')
                       setPlanningProgress(
                         'Recalculation canceled. Find your next meal when ready.',
                       );
+                    else if (
+                      result?.status === 'CANCELLED' &&
+                      result.reasonCodes.includes('cancelled-by-application')
+                    )
+                      notifyPlanningMealChanged(false);
                     return;
                   }
                 } catch {

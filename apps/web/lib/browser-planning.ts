@@ -12,6 +12,11 @@ import {
   prepareNextMealInWorker,
   type NextMealPreparationProgressV1,
 } from './next-meal-preparation-client';
+import {
+  planningRefreshLock,
+  planningRouteLeft,
+  startPlanningActivity,
+} from './planning-activity';
 import { notifyPlanningRecommendationReady } from './planning-events';
 
 import type {
@@ -71,13 +76,19 @@ export class BrowserPlanningStore {
     );
   }
 
-  private startWorkerOperation(signal?: AbortSignal): {
+  private startWorkerOperation(
+    signal?: AbortSignal,
+    keepOnNavigation = false,
+  ): {
     readonly controller: AbortController;
     readonly release: () => void;
   } {
     const controller = new AbortController();
-    const abort = () => controller.abort(signal?.reason);
-    if (signal?.aborted) abort();
+    const abort = () => {
+      if (!keepOnNavigation || signal?.reason !== planningRouteLeft)
+        controller.abort(signal?.reason);
+    };
+    if (signal?.aborted) controller.abort(signal.reason);
     else signal?.addEventListener('abort', abort, { once: true });
     this.workerControllers.add(controller);
     return {
@@ -130,7 +141,7 @@ export class BrowserPlanningStore {
         'Local planning requires Web Locks in a secure browser context.',
       );
     return navigator.locks.request(
-      'nutrixx:planning-refresh',
+      planningRefreshLock,
       { ...(signal ? { signal } : {}) },
       action,
     );
@@ -158,9 +169,10 @@ export class BrowserPlanningStore {
     let checkpoint: NextMealOutcomeCheckpointV1 = initialNextMealCheckpoint;
     this.recommendationController?.abort('superseded');
     this.loadController?.abort();
-    const operation = this.startWorkerOperation(signal);
+    const operation = this.startWorkerOperation(signal, true);
     const { controller } = operation;
     this.recommendationController = controller;
+    let activity: ReturnType<typeof startPlanningActivity> | undefined;
     try {
       controller.signal.throwIfAborted();
       if (!this.runOffThread)
@@ -178,6 +190,8 @@ export class BrowserPlanningStore {
           status: 'NEEDS_INPUT',
           reasonCodes: ['starting-profile-required'],
         });
+      if (typeof window !== 'undefined')
+        activity = startPlanningActivity(attempt.requestId, controller);
       const completed = await prepareNextMealInWorker(
         {
           kind: 'LOCAL_RECOMMENDATION',
@@ -188,7 +202,10 @@ export class BrowserPlanningStore {
             ? {}
             : { inventoryRevision: options.inventoryRevision }),
         },
-        onProgress,
+        (progress) => {
+          activity?.report(progress);
+          onProgress?.(progress);
+        },
         controller.signal,
       );
       if (completed.status !== 'RECOMMENDATION')
@@ -213,6 +230,7 @@ export class BrowserPlanningStore {
           : { status: 'ERROR', reasonCodes: ['preparation-error'] },
       );
     } finally {
+      activity?.stop();
       operation.release();
       if (this.recommendationController === controller)
         this.recommendationController = null;

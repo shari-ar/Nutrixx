@@ -23,6 +23,7 @@ import {
   initialNextMealCheckpoint,
   NEXT_MEAL_WORKER_LIMIT_MS,
 } from './next-meal-outcome';
+import { planningRouteLeft } from './planning-activity';
 import { LOCAL_USER_DATABASE_NAME } from './storage-constants';
 
 import type { BrowserNutritionSnapshotV1 } from './browser-nutrition-state';
@@ -347,7 +348,7 @@ describe('browser next-meal planning', () => {
     ).toHaveLength(3);
   });
 
-  it('terminates a superseded recommendation worker before starting its replacement', async () => {
+  it('keeps a recommendation running on navigation and terminates it when superseded', async () => {
     const onboarding = new BrowserOnboardingStore({
       storage: localStorage,
       indexedDB,
@@ -410,8 +411,15 @@ describe('browser next-meal planning', () => {
     }
     vi.stubGlobal('Worker', WorkerStub);
     const planning = new BrowserPlanningStore(undefined, onboarding);
-    const superseded = planning.createRecommendation({ inventory: null });
+    const route = new AbortController();
+    const superseded = planning.createRecommendation(
+      { inventory: null },
+      undefined,
+      route.signal,
+    );
     await firstStarted;
+    route.abort(planningRouteLeft);
+    expect(terminated).toEqual([]);
     const replacement = planning.createRecommendation({ inventory: null });
     await expect(superseded).resolves.toMatchObject({
       status: 'CANCELLED',
@@ -492,7 +500,7 @@ describe('browser next-meal planning', () => {
     expect(terminate).toHaveBeenCalledTimes(1);
   });
 
-  it('terminates every active planning worker when its workspace unmounts', async () => {
+  it('terminates a snapshot worker when its workspace unmounts', async () => {
     const onboarding = new BrowserOnboardingStore({
       storage: localStorage,
       indexedDB,
@@ -531,9 +539,10 @@ describe('browser next-meal planning', () => {
     }
     vi.stubGlobal('Worker', WorkerStub);
     const planning = new BrowserPlanningStore(undefined, onboarding);
-    const loading = planning.load();
+    const route = new AbortController();
+    const loading = planning.load(route.signal);
     await started;
-    planning.cancelActiveWorkers();
+    route.abort(planningRouteLeft);
     await expect(loading).rejects.toMatchObject({ name: 'AbortError' });
     expect(terminated).toBe(1);
   });

@@ -261,6 +261,13 @@ produce a validated preview; without one, the user is directed to catalog
 installation. Cancellation can stop preparation up to the start of atomic
 publication. Once publication starts, the worker reports its actual outcome.
 
+The app header and Planning page show the same active recommendation stage,
+including for automatic refreshes. Navigation within the app leaves an active
+recommendation running. Other tabs on the same origin see its live stage and can
+request cancellation before publication from the Planning page. The shared
+status carries an attempt ID, stage message, and cancellation availability;
+recommendation data stays in the local Planning store.
+
 ## Cross-field invariants
 
 1. Request, run, outcome, user-record, and inventory owners match. Exact
